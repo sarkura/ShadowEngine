@@ -59,6 +59,25 @@ namespace ShadowEngine
                 uint32 Size,
                 std::string* ErrorMessage = nullptr) = 0;
 
+            virtual std::unique_ptr<RHIBuffer> CreateStructuredBuffer(
+                uint32 ElementCount,
+                uint32 Stride,
+                std::string* ErrorMessage = nullptr) = 0;
+
+            virtual bool CreateBufferShaderResourceView(
+                RHIBuffer& Buffer,
+                uint32 ElementCount,
+                uint32 Stride,
+                uint32& OutIndex,
+                std::string* ErrorMessage = nullptr) = 0;
+
+            virtual bool UpdateBufferShaderResourceView(
+                RHIBuffer& Buffer,
+                uint32 ElementCount,
+                uint32 Stride,
+                uint32 Index,
+                std::string* ErrorMessage = nullptr) = 0;
+
             virtual std::unique_ptr<RHIBuffer> CreateIndirectBuffer(
                 const RHIBufferDesc& Desc,
                 std::string* ErrorMessage = nullptr) = 0;

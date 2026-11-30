@@ -17,7 +17,7 @@ namespace ShadowEngine
     namespace
     {
         constexpr uint32 PointLightLimit = 4;
-        constexpr uint32 AreaLightLimit = 1;
+        constexpr uint32 AreaLightLimit = 2;
 
         float Halton(uint32 Index, uint32 Base)
         {
@@ -106,7 +106,7 @@ namespace ShadowEngine
             {
                 for (const ShaderBinding& Binding : PixelReflection->Bindings)
                 {
-                    if (Binding.Kind == EShaderBindingKind::ConstantBuffer && Binding.Size != 0 && Binding.Size != 704)
+                    if (Binding.Kind == EShaderBindingKind::ConstantBuffer && Binding.Size != 0 && Binding.Size != 480)
                     {
                         SetErrorMessage(
                             ErrorMessage,
@@ -232,13 +232,22 @@ namespace ShadowEngine
 
         SelectVisiblePointLights(PointLightLimit, VisiblePointLights);
         SelectVisibleAreaLights(AreaLightLimit, VisibleAreaLights);
-        const DirectLightRenderProxy* DirectLight = SceneProxy.bHasDirectLight ? &SceneProxy.DirectLight : nullptr;
-        if (!Shadows->Prepare(MeshBatches, SceneProxy.Meshes, *Assets, ViewCamera, DirectLight, VisiblePointLights, VisibleAreaLights, &Error))
+        if (!Shadows->Prepare(
+                MeshBatches,
+                SceneProxy.Meshes,
+                *Assets,
+                ViewCamera,
+                SceneProxy.DirectLights,
+                VisiblePointLights,
+                VisibleAreaLights,
+                &Error))
         {
             Log::Error("{}", Error);
             return false;
         }
 
+        DirectLightGpu = Shadows->GetDirectLights();
+        bDirectLightGpuReady = true;
         return true;
     }
 

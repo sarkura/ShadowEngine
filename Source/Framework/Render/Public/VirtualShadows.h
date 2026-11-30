@@ -27,7 +27,7 @@ namespace ShadowEngine
                 const std::vector<MeshRenderProxy>& Casters,
                 const AssetManager& Assets,
                 const Camera& View,
-                const DirectLightRenderProxy* DirectLight,
+                const std::vector<DirectLightRenderProxy>& DirectLights,
                 const std::vector<PointLightRenderProxy>& PointLights,
                 const std::vector<AreaLightRenderProxy>& AreaLights,
                 std::string* ErrorMessage) override;
@@ -40,6 +40,11 @@ namespace ShadowEngine
             [[nodiscard]] const ForwardShadowBinding& GetBinding() const override
             {
                 return Binding;
+            }
+
+            [[nodiscard]] const std::vector<GpuDirectLight>& GetDirectLights() const override
+            {
+                return PreparedLights;
             }
 
             struct WorldCaster
@@ -89,6 +94,14 @@ namespace ShadowEngine
                 bool bTwoSided = false;
             };
 
+            struct DirectionalSet
+            {
+                float LightView[16] = {};
+                ClipLevel Levels[4];
+                std::vector<CasterBound> Bounds;
+                uint32 LightIndex = 0;
+            };
+
             std::unique_ptr<RHIPipeline> CreateDepthPipeline(
                 RHIDevice& Device,
                 ShaderManager& Shaders,
@@ -97,6 +110,9 @@ namespace ShadowEngine
                 ERHICullMode Cull,
                 std::string* ErrorMessage);
 
+            bool EnsurePageTable(uint32 LevelCount, std::string* ErrorMessage);
+            bool EnsureAtlas(uint32 PageCount, std::string* ErrorMessage);
+
             std::unique_ptr<RHITexture> Atlas;
             std::unique_ptr<RHITexture> PageTable;
             std::unique_ptr<RHIPipeline> DirectionalPipeline;
@@ -104,17 +120,23 @@ namespace ShadowEngine
             std::unique_ptr<RHIBuffer> ConstantBuffer;
             std::unique_ptr<RHISampler> PageSampler;
             ForwardShadowBinding Binding;
-            ClipLevel Levels[4];
+            std::vector<GpuDirectLight> PreparedLights;
+            std::vector<DirectionalSet> DirectionalSets;
             std::vector<VirtualPage> Pages;
-            std::vector<CasterBound> CasterBounds;
             std::vector<WorldCaster> WorldCasters;
             std::vector<uint8> PagePixels;
             PointLightRenderProxy ActivePoints[4];
-            AreaLightRenderProxy ActiveAreas[1];
-            float LightView[16] = {};
+            AreaLightRenderProxy ActiveAreas[2];
             uint32 AtlasDescriptor = InvalidShaderDescriptor;
             uint32 PageDescriptor = InvalidShaderDescriptor;
             uint32 PageSamplerDescriptor = InvalidShaderDescriptor;
+            uint32 PageTableHeight = 0;
+            uint32 PhysicalPagesY = 16;
+            uint32 PhysicalPageCapacity = 256;
+            uint32 DirectionalLevelCount = 0;
+            uint32 AreaLevelBase = 0;
+            std::string ShadowPageWarning;
+            RHIDevice* ShadowDevice = nullptr;
             bool bDirectActive = false;
             bool bReady = false;
     };

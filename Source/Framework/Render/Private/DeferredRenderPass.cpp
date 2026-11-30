@@ -44,6 +44,10 @@ namespace ShadowEngine
             float LightColor[4];
             float PreviousViewProjection[16];
             float PreviousWorld[16];
+            uint32 DirectLightBuffer;
+            uint32 DirectLightCount;
+            uint32 DirectPad0;
+            uint32 DirectPad1;
         };
 
         struct DeferredLightGpuConstants
@@ -51,8 +55,6 @@ namespace ShadowEngine
             float InverseViewProjection[16];
             float CameraPosition[4];
             float Viewport[4];
-            float DirectDirection[4];
-            float DirectColor[4];
             float PointPosition0[4];
             float PointColor0[4];
             float PointPosition1[4];
@@ -65,6 +67,10 @@ namespace ShadowEngine
             float AreaDirection[4];
             float AreaTangent[4];
             float AreaColor[4];
+            float AreaPosition1[4];
+            float AreaDirection1[4];
+            float AreaTangent1[4];
+            float AreaColor1[4];
             float SkyColor[4];
             uint32 Irradiance;
             uint32 Prefiltered0;
@@ -75,11 +81,11 @@ namespace ShadowEngine
             uint32 EnvironmentSampler;
             uint32 BrdfSampler;
             float ShadowSettings[4];
-            float LevelRow[4][4][4];
             float VirtualInfo[4];
             uint32 DirectMap;
             uint32 PageTable;
             uint32 PageSampler;
+            uint32 DirectLightBuffer;
             uint32 GBufferA;
             uint32 GBufferB;
             uint32 GBufferC;
@@ -88,7 +94,6 @@ namespace ShadowEngine
             uint32 Pad0;
             uint32 Pad1;
             uint32 Pad2;
-            uint32 Pad3;
         };
 
         uint32 PointLightCapacity(const RHIPipelineLayout& Layout)
@@ -151,30 +156,17 @@ namespace ShadowEngine
             return true;
         }
 
-        bool WriteShadow(uint8* Destination, const RHIPipelineLayout& Layout, const ForwardShadowBinding& Binding)
+        bool WriteShadow(
+            uint8* Destination,
+            const RHIPipelineLayout& Layout,
+            const ForwardShadowBinding& Binding,
+            uint32 DirectLightBuffer)
         {
             const float Settings[4] = {Binding.Settings[0], Binding.Settings[1], Binding.Settings[2], Binding.Settings[3]};
             if (!WriteShadowUniform(Destination, Layout, "ForwardShadow.Settings", Settings) ||
                 !WriteShadowUniform(Destination, Layout, "ForwardShadow.VirtualInfo", Binding.VirtualInfo))
             {
                 return false;
-            }
-
-            static const char* LevelNames[4][4] = {
-                {"ForwardShadow.Level0Row0", "ForwardShadow.Level0Row1", "ForwardShadow.Level0Row2", "ForwardShadow.Level0Row3"},
-                {"ForwardShadow.Level1Row0", "ForwardShadow.Level1Row1", "ForwardShadow.Level1Row2", "ForwardShadow.Level1Row3"},
-                {"ForwardShadow.Level2Row0", "ForwardShadow.Level2Row1", "ForwardShadow.Level2Row2", "ForwardShadow.Level2Row3"},
-                {"ForwardShadow.Level3Row0", "ForwardShadow.Level3Row1", "ForwardShadow.Level3Row2", "ForwardShadow.Level3Row3"},
-            };
-            for (uint32 Level = 0; Level < 4; ++Level)
-            {
-                for (uint32 Row = 0; Row < 4; ++Row)
-                {
-                    if (!WriteShadowUniform(Destination, Layout, LevelNames[Level][Row], Binding.LevelRow[Level][Row]))
-                    {
-                        return false;
-                    }
-                }
             }
 
             for (const RHIPipelineLayout::ConstantBuffer& Buffer : Layout.ConstantBuffers)
@@ -199,14 +191,15 @@ namespace ShadowEngine
 
             return Write("DirectMap", Binding.DirectMap) &&
                 Write("PageTable", Binding.PageTable) &&
-                Write("PageSampler", Binding.PageSampler);
+                Write("PageSampler", Binding.PageSampler) &&
+                Write("DirectLightBuffer", DirectLightBuffer);
         }
     }
 
     bool DeferredRenderPass::Execute(const RenderQueue& Queue, const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuObjectConstants) == 368);
-        static_assert(sizeof(DeferredLightGpuConstants) == 704);
+        static_assert(sizeof(GpuObjectConstants) == 384);
+        static_assert(sizeof(DeferredLightGpuConstants) == 480);
         if (Context.Device == nullptr || Context.SwapChain == nullptr || Context.CommandList == nullptr ||
             Context.ConstantBuffer == nullptr || Context.DepthBuffer == nullptr || Context.Assets == nullptr ||
             Context.Shaders == nullptr || Context.View == nullptr || Context.Batches == nullptr ||
@@ -239,9 +232,9 @@ namespace ShadowEngine
 
         DirectLightRenderProxy Direct{};
         Direct.Intensity = 0.0F;
-        if (Context.DirectLight != nullptr)
+        if (Context.DirectLights != nullptr && !Context.DirectLights->empty())
         {
-            Direct = *Context.DirectLight;
+            Direct = Context.DirectLights->front();
         }
 
         SkyLightRenderProxy Sky{};
@@ -304,9 +297,8 @@ namespace ShadowEngine
             {
                 std::memcpy(Slot.PreviousWorld, Slot.World, sizeof(Slot.PreviousWorld));
             }
-
-            const float DirectDirection[4] = {Direct.Direction[0], Direct.Direction[1], Direct.Direction[2], 0.0F};
-            const float DirectColor[4] = {Direct.Color[0], Direct.Color[1], Direct.Color[2], Direct.Intensity};
+            Slot.DirectLightBuffer = Context.DirectLightBuffer;
+            Slot.DirectLightCount = Context.DirectLightCount;
             const float SkyColor[4] = {Sky.Color[0], Sky.Color[1], Sky.Color[2], Sky.Intensity};
             MaterialParameter::TextureBinding Textures;
             std::map<std::string, std::array<float, 4>> ScalarValues;
@@ -370,13 +362,10 @@ namespace ShadowEngine
 
             Batch->Layout.WriteScalars(Destination, ScalarValues);
             Batch->Layout.WriteDescriptors(Destination, TextureIndices, SamplerDescriptor);
-            if (!HasUniform(Batch->Layout, "ForwardDirectLight.Direction"))
+            if (!HasUniform(Batch->Layout, "ForwardSkyLight.Color"))
             {
                 continue;
             }
-
-            Batch->Layout.WriteUniform(Destination, "ForwardDirectLight.Direction", DirectDirection);
-            Batch->Layout.WriteUniform(Destination, "ForwardDirectLight.Color", DirectColor);
             const uint32 PointCapacity = PointLightCapacity(Batch->Layout);
             if (PointCapacity == 0 && !Context.PointLights->empty())
             {
@@ -393,31 +382,20 @@ namespace ShadowEngine
                 Batch->Layout.WriteUniform(Destination, Prefix + ".Position", PointPosition);
                 Batch->Layout.WriteUniform(Destination, Prefix + ".Color", PointColor);
             }
-            const AreaLightRenderProxy* Area = Context.AreaLights->empty() ? nullptr : &Context.AreaLights->front();
-            const float AreaPosition[4] = {
-                Area == nullptr ? 0.0F : Area->Position[0],
-                Area == nullptr ? 0.0F : Area->Position[1],
-                Area == nullptr ? 0.0F : Area->Position[2],
-                Area == nullptr ? 0.0F : Area->Radius};
-            const float AreaDirection[4] = {
-                Area == nullptr ? 0.0F : Area->Direction[0],
-                Area == nullptr ? 0.0F : Area->Direction[1],
-                Area == nullptr ? 0.0F : Area->Direction[2],
-                Area == nullptr ? 0.0F : Area->Width};
-            const float AreaTangent[4] = {
-                Area == nullptr ? 0.0F : Area->Tangent[0],
-                Area == nullptr ? 0.0F : Area->Tangent[1],
-                Area == nullptr ? 0.0F : Area->Tangent[2],
-                Area == nullptr ? 0.0F : Area->Height};
-            const float AreaColor[4] = {
-                Area == nullptr ? 0.0F : Area->Color[0],
-                Area == nullptr ? 0.0F : Area->Color[1],
-                Area == nullptr ? 0.0F : Area->Color[2],
-                Area == nullptr ? 0.0F : Area->Intensity};
-            Batch->Layout.WriteUniform(Destination, "ForwardAreaLight[0].Position", AreaPosition);
-            Batch->Layout.WriteUniform(Destination, "ForwardAreaLight[0].Direction", AreaDirection);
-            Batch->Layout.WriteUniform(Destination, "ForwardAreaLight[0].Tangent", AreaTangent);
-            Batch->Layout.WriteUniform(Destination, "ForwardAreaLight[0].Color", AreaColor);
+            const size_t AreaCount = std::min<size_t>(Context.AreaLights->size(), 2);
+            for (size_t LightIndex = 0; LightIndex < AreaCount; ++LightIndex)
+            {
+                const AreaLightRenderProxy& Area = (*Context.AreaLights)[LightIndex];
+                const float AreaPosition[4] = {Area.Position[0], Area.Position[1], Area.Position[2], Area.Radius};
+                const float AreaDirection[4] = {Area.Direction[0], Area.Direction[1], Area.Direction[2], Area.Width};
+                const float AreaTangent[4] = {Area.Tangent[0], Area.Tangent[1], Area.Tangent[2], Area.Height};
+                const float AreaColor[4] = {Area.Color[0], Area.Color[1], Area.Color[2], Area.Intensity};
+                const std::string Prefix = "ForwardAreaLight[" + std::to_string(LightIndex) + "]";
+                Batch->Layout.WriteUniform(Destination, Prefix + ".Position", AreaPosition);
+                Batch->Layout.WriteUniform(Destination, Prefix + ".Direction", AreaDirection);
+                Batch->Layout.WriteUniform(Destination, Prefix + ".Tangent", AreaTangent);
+                Batch->Layout.WriteUniform(Destination, Prefix + ".Color", AreaColor);
+            }
             Batch->Layout.WriteUniform(Destination, "ForwardSkyLight.Color", SkyColor);
             ForwardShadowBinding ShadowBinding = *Context.Shadow;
             if (Batch->Surface == EMaterialSurface::Translucent)
@@ -426,7 +404,7 @@ namespace ShadowEngine
                 ShadowBinding.PageTable = InvalidShaderDescriptor;
             }
             if (!WriteImageBasedLight(Destination, Batch->Layout, *Context.ImageBasedLight) ||
-                !WriteShadow(Destination, Batch->Layout, ShadowBinding))
+                !WriteShadow(Destination, Batch->Layout, ShadowBinding, Context.DirectLightBuffer))
             {
                 return false;
             }
@@ -533,13 +511,6 @@ namespace ShadowEngine
         Light.CameraPosition[2] = CameraPosition.z;
         Light.Viewport[0] = Width;
         Light.Viewport[1] = Height;
-        Light.DirectDirection[0] = Direct.Direction[0];
-        Light.DirectDirection[1] = Direct.Direction[1];
-        Light.DirectDirection[2] = Direct.Direction[2];
-        Light.DirectColor[0] = Direct.Color[0];
-        Light.DirectColor[1] = Direct.Color[1];
-        Light.DirectColor[2] = Direct.Color[2];
-        Light.DirectColor[3] = Direct.Intensity;
         float* PointPositions[4] = {Light.PointPosition0, Light.PointPosition1, Light.PointPosition2, Light.PointPosition3};
         float* PointColors[4] = {Light.PointColor0, Light.PointColor1, Light.PointColor2, Light.PointColor3};
         const size_t PointCount = std::min<size_t>(Context.PointLights->size(), 4);
@@ -555,25 +526,33 @@ namespace ShadowEngine
             PointColors[LightIndex][2] = Point.Color[2];
             PointColors[LightIndex][3] = Point.Intensity;
         }
-        if (Context.AreaLights != nullptr && !Context.AreaLights->empty())
+        if (Context.AreaLights != nullptr)
         {
-            const AreaLightRenderProxy& Area = Context.AreaLights->front();
-            Light.AreaPosition[0] = Area.Position[0];
-            Light.AreaPosition[1] = Area.Position[1];
-            Light.AreaPosition[2] = Area.Position[2];
-            Light.AreaPosition[3] = Area.Radius;
-            Light.AreaDirection[0] = Area.Direction[0];
-            Light.AreaDirection[1] = Area.Direction[1];
-            Light.AreaDirection[2] = Area.Direction[2];
-            Light.AreaDirection[3] = Area.Width;
-            Light.AreaTangent[0] = Area.Tangent[0];
-            Light.AreaTangent[1] = Area.Tangent[1];
-            Light.AreaTangent[2] = Area.Tangent[2];
-            Light.AreaTangent[3] = Area.Height;
-            Light.AreaColor[0] = Area.Color[0];
-            Light.AreaColor[1] = Area.Color[1];
-            Light.AreaColor[2] = Area.Color[2];
-            Light.AreaColor[3] = Area.Intensity;
+            float* AreaPositions[2] = {Light.AreaPosition, Light.AreaPosition1};
+            float* AreaDirections[2] = {Light.AreaDirection, Light.AreaDirection1};
+            float* AreaTangents[2] = {Light.AreaTangent, Light.AreaTangent1};
+            float* AreaColors[2] = {Light.AreaColor, Light.AreaColor1};
+            const size_t AreaCount = std::min<size_t>(Context.AreaLights->size(), 2);
+            for (size_t LightIndex = 0; LightIndex < AreaCount; ++LightIndex)
+            {
+                const AreaLightRenderProxy& Area = (*Context.AreaLights)[LightIndex];
+                AreaPositions[LightIndex][0] = Area.Position[0];
+                AreaPositions[LightIndex][1] = Area.Position[1];
+                AreaPositions[LightIndex][2] = Area.Position[2];
+                AreaPositions[LightIndex][3] = Area.Radius;
+                AreaDirections[LightIndex][0] = Area.Direction[0];
+                AreaDirections[LightIndex][1] = Area.Direction[1];
+                AreaDirections[LightIndex][2] = Area.Direction[2];
+                AreaDirections[LightIndex][3] = Area.Width;
+                AreaTangents[LightIndex][0] = Area.Tangent[0];
+                AreaTangents[LightIndex][1] = Area.Tangent[1];
+                AreaTangents[LightIndex][2] = Area.Tangent[2];
+                AreaTangents[LightIndex][3] = Area.Height;
+                AreaColors[LightIndex][0] = Area.Color[0];
+                AreaColors[LightIndex][1] = Area.Color[1];
+                AreaColors[LightIndex][2] = Area.Color[2];
+                AreaColors[LightIndex][3] = Area.Intensity;
+            }
         }
         Light.SkyColor[0] = Sky.Color[0];
         Light.SkyColor[1] = Sky.Color[1];
@@ -588,11 +567,11 @@ namespace ShadowEngine
         Light.EnvironmentSampler = Context.ImageBasedLight->EnvironmentSampler;
         Light.BrdfSampler = Context.ImageBasedLight->BrdfSampler;
         std::memcpy(Light.ShadowSettings, Context.Shadow->Settings, sizeof(Light.ShadowSettings));
-        std::memcpy(Light.LevelRow, Context.Shadow->LevelRow, sizeof(Light.LevelRow));
         std::memcpy(Light.VirtualInfo, Context.Shadow->VirtualInfo, sizeof(Light.VirtualInfo));
         Light.DirectMap = Context.Shadow->DirectMap;
         Light.PageTable = Context.Shadow->PageTable;
         Light.PageSampler = Context.Shadow->PageSampler;
+        Light.DirectLightBuffer = Context.DirectLightBuffer;
         Light.GBufferA = Context.GBufferADescriptor;
         Light.GBufferB = Context.GBufferBDescriptor;
         Light.GBufferC = Context.GBufferCDescriptor;

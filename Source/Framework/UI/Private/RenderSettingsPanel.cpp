@@ -90,10 +90,7 @@ namespace ShadowEngine
             {
                 if (ImGuiAdapter::TreeNodeEx("Shadows", ImGuiTreeNodeFlags_DefaultOpen))
                 {
-                    bChanged |= ImGuiAdapter::Checkbox("Directional", &Light.bDirectionalShadow);
-                    ImGuiAdapter::BeginDisabled(!Light.bDirectionalShadow);
                     bChanged |= Slider("Normal Bias", &Light.ShadowNormalBias, 0.0F, 0.2F);
-                    ImGuiAdapter::EndDisabled();
                     ImGuiAdapter::TreePop();
                 }
 

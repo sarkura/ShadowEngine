@@ -307,6 +307,17 @@ namespace ShadowEngine
             return true;
         }
 
+        bool RequireLightIndex(int Index, const char* Label, std::string* ErrorMessage)
+        {
+            if (Index >= 0)
+            {
+                return true;
+            }
+
+            SetError(ErrorMessage, std::string(Label) + " Index cannot be negative");
+            return false;
+        }
+
         bool ReadSceneLight(
             const RapidJSONValue& Item,
             EnvironmentSetting::Light& Light,
@@ -320,37 +331,47 @@ namespace ShadowEngine
 
             if (Type == "DirectLight")
             {
-                const char* const Members[] = {"Type", "Direction", "Color", "Intensity"};
+                const char* const Members[] = {"Type", "Index", "Direction", "Color", "Intensity", "Atmosphere", "CastShadow"};
                 Light.Type = EnvironmentSetting::LightType::Direct;
-                return RequireMembers(Item, Members, 4, "DirectLight", ErrorMessage) &&
+                return RequireMembers(Item, Members, 7, "DirectLight", ErrorMessage) &&
+                       ReadInt(Item, "Index", Light.Index, ErrorMessage) &&
                        ReadVec3(Item, "Direction", Light.Direction, ErrorMessage) &&
                        ReadColor(Item, "Color", Light.Color, ErrorMessage) &&
-                       ReadFloat(Item, "Intensity", Light.Intensity, ErrorMessage);
+                       ReadFloat(Item, "Intensity", Light.Intensity, ErrorMessage) &&
+                       ReadBool(Item, "Atmosphere", Light.bAtmosphere, ErrorMessage) &&
+                       ReadBool(Item, "CastShadow", Light.bCastShadow, ErrorMessage) &&
+                       RequireLightIndex(Light.Index, "DirectLight", ErrorMessage);
             }
 
             if (Type == "PointLight")
             {
-                const char* const Members[] = {"Type", "Position", "Color", "Intensity", "Radius"};
+                const char* const Members[] = {"Type", "Index", "Position", "Color", "Intensity", "Radius", "CastShadow"};
                 Light.Type = EnvironmentSetting::LightType::Point;
-                return RequireMembers(Item, Members, 5, "PointLight", ErrorMessage) &&
+                return RequireMembers(Item, Members, 7, "PointLight", ErrorMessage) &&
+                       ReadInt(Item, "Index", Light.Index, ErrorMessage) &&
                        ReadVec3(Item, "Position", Light.Position, ErrorMessage) &&
                        ReadColor(Item, "Color", Light.Color, ErrorMessage) &&
                        ReadFloat(Item, "Intensity", Light.Intensity, ErrorMessage) &&
-                       ReadFloat(Item, "Radius", Light.Radius, ErrorMessage);
+                       ReadFloat(Item, "Radius", Light.Radius, ErrorMessage) &&
+                       ReadBool(Item, "CastShadow", Light.bCastShadow, ErrorMessage) &&
+                       RequireLightIndex(Light.Index, "PointLight", ErrorMessage);
             }
 
             if (Type == "AreaLight")
             {
-                const char* const Members[] = {"Type", "Position", "Direction", "Width", "Height", "Color", "Intensity", "Radius"};
+                const char* const Members[] = {"Type", "Index", "Position", "Direction", "Width", "Height", "Color", "Intensity", "Radius", "CastShadow"};
                 Light.Type = EnvironmentSetting::LightType::Area;
-                return RequireMembers(Item, Members, 8, "AreaLight", ErrorMessage) &&
+                return RequireMembers(Item, Members, 10, "AreaLight", ErrorMessage) &&
+                       ReadInt(Item, "Index", Light.Index, ErrorMessage) &&
                        ReadVec3(Item, "Position", Light.Position, ErrorMessage) &&
                        ReadVec3(Item, "Direction", Light.Direction, ErrorMessage) &&
                        ReadFloat(Item, "Width", Light.Width, ErrorMessage) &&
                        ReadFloat(Item, "Height", Light.Height, ErrorMessage) &&
                        ReadColor(Item, "Color", Light.Color, ErrorMessage) &&
                        ReadFloat(Item, "Intensity", Light.Intensity, ErrorMessage) &&
-                       ReadFloat(Item, "Radius", Light.Radius, ErrorMessage);
+                       ReadFloat(Item, "Radius", Light.Radius, ErrorMessage) &&
+                       ReadBool(Item, "CastShadow", Light.bCastShadow, ErrorMessage) &&
+                       RequireLightIndex(Light.Index, "AreaLight", ErrorMessage);
             }
 
             if (Type == "SkyLight")
@@ -863,6 +884,38 @@ namespace ShadowEngine
         const EnvironmentSetting::Setting& Setting,
         std::string* ErrorMessage)
     {
+        for (size_t Index = 0; Index < Setting.Lights.size(); ++Index)
+        {
+            const EnvironmentSetting::Light& Light = Setting.Lights[Index];
+            if (Light.Type == EnvironmentSetting::LightType::Sky)
+            {
+                continue;
+            }
+
+            for (size_t Earlier = 0; Earlier < Index; ++Earlier)
+            {
+                const EnvironmentSetting::Light& Other = Setting.Lights[Earlier];
+                if (Other.Type == Light.Type && Other.Index == Light.Index)
+                {
+                    const char* Label = "Light";
+                    if (Light.Type == EnvironmentSetting::LightType::Direct)
+                    {
+                        Label = "DirectLight";
+                    }
+                    else if (Light.Type == EnvironmentSetting::LightType::Point)
+                    {
+                        Label = "PointLight";
+                    }
+                    else if (Light.Type == EnvironmentSetting::LightType::Area)
+                    {
+                        Label = "AreaLight";
+                    }
+                    SetError(ErrorMessage, std::string(Label) + " Index is duplicated: " + std::to_string(Light.Index));
+                    return false;
+                }
+            }
+        }
+
         for (const EnvironmentSetting::Light& Light : Setting.Lights)
         {
             if (Light.Color.size() != 3 && Light.Color.size() != 4)

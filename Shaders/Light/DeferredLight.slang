@@ -60,14 +60,34 @@ float4 PixelMain(float4 Position : SV_Position) : SV_Target
 
     ForwardLightSample Light;
     Light.Direct = float3(0.0, 0.0, 0.0);
-    if (Direct.Color.a > 0.0)
+    if (Shadow.Settings.w > 0.0)
     {
-        const float3 ToLight = normalize(-Direct.Direction.xyz);
-        if (dot(Normal, ToLight) > 0.0)
+        const StructuredBuffer<ForwardDirectLight> Lights =
+            LoadResourceDescriptor<StructuredBuffer<ForwardDirectLight>>(ShadowIndices.DirectLightBuffer);
+        for (uint Index = 0; Index < (uint)Shadow.Settings.w; ++Index)
         {
-            const float Visibility = DirectShadowVisibility(WorldPosition, Normal);
-            const float3 Radiance = Direct.Color.rgb * Direct.Color.a * Visibility;
-            Light.Direct = ShadeDeferredGgx(Albedo, Metallic, Roughness, Normal, ToView, ToLight, Radiance);
+            const ForwardDirectLight Sun = Lights[Index];
+            if (Sun.Color.a <= 0.0)
+            {
+                continue;
+            }
+
+            const float3 ToLight = normalize(-Sun.Direction.xyz);
+            if (dot(Normal, ToLight) <= 0.0)
+            {
+                continue;
+            }
+
+            const float Visibility = DirectShadowVisibility(Sun, WorldPosition, Normal);
+            const float3 Radiance = Sun.Color.rgb * Sun.Color.a * Visibility;
+            if (Sun.Direction.w > 0.0)
+            {
+                Light.Direct += ShadeDeferredGgx(Albedo, Metallic, Roughness, Normal, ToView, ToLight, Radiance);
+            }
+            else
+            {
+                Light.Direct += Albedo * saturate(dot(Normal, ToLight)) * Radiance;
+            }
         }
     }
 

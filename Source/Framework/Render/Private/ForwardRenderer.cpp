@@ -17,7 +17,7 @@ namespace ShadowEngine
     namespace
     {
         constexpr uint32 ForwardPointLightLimit = 4;
-        constexpr uint32 ForwardAreaLightLimit = 1;
+        constexpr uint32 ForwardAreaLightLimit = 2;
 
         float Halton(uint32 Index, uint32 Base)
         {
@@ -160,13 +160,22 @@ namespace ShadowEngine
 
         SelectVisiblePointLights(ForwardPointLightLimit, VisiblePointLights);
         SelectVisibleAreaLights(ForwardAreaLightLimit, VisibleAreaLights);
-        const DirectLightRenderProxy* DirectLight = SceneProxy.bHasDirectLight ? &SceneProxy.DirectLight : nullptr;
-        if (!Shadows->Prepare(MeshBatches, SceneProxy.Meshes, *Assets, ViewCamera, DirectLight, VisiblePointLights, VisibleAreaLights, &Error))
+        if (!Shadows->Prepare(
+                MeshBatches,
+                SceneProxy.Meshes,
+                *Assets,
+                ViewCamera,
+                SceneProxy.DirectLights,
+                VisiblePointLights,
+                VisibleAreaLights,
+                &Error))
         {
             Log::Error("{}", Error);
             return false;
         }
 
+        DirectLightGpu = Shadows->GetDirectLights();
+        bDirectLightGpuReady = true;
         return true;
     }
 

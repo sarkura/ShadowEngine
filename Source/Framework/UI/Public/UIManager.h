@@ -50,7 +50,6 @@ namespace ShadowEngine
 
             struct LightState
             {
-                bool bDirectionalShadow = true;
                 float ShadowNormalBias = 0.01F;
                 bool bImageBasedLighting = true;
                 bool bSkyBackground = true;

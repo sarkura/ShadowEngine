@@ -280,6 +280,82 @@ namespace ShadowEngine
         return Buffer;
     }
 
+    std::unique_ptr<RHIBuffer> D3D12Device::CreateStructuredBuffer(
+        uint32 ElementCount,
+        uint32 Stride,
+        std::string* ErrorMessage)
+    {
+        auto Buffer = std::make_unique<D3D12Buffer>();
+        if (!Buffer->InitializeStructured(Device.Get(), ElementCount, Stride, ErrorMessage))
+        {
+            return nullptr;
+        }
+
+        return Buffer;
+    }
+
+    bool D3D12Device::CreateBufferShaderResourceView(
+        RHIBuffer& Buffer,
+        uint32 ElementCount,
+        uint32 Stride,
+        uint32& OutIndex,
+        std::string* ErrorMessage)
+    {
+        constexpr uint32 ResourceCapacity = 1024;
+        if (ResourceHeap == nullptr || ResourceCount >= ResourceCapacity || ElementCount == 0 || Stride == 0)
+        {
+            SetErrorMessage(ErrorMessage, "Shader resource descriptor heap is full");
+            return false;
+        }
+
+        auto& Structured = static_cast<D3D12Buffer&>(Buffer);
+        D3D12_SHADER_RESOURCE_VIEW_DESC View{};
+        View.Format = DXGI_FORMAT_UNKNOWN;
+        View.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+        View.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        View.Buffer.FirstElement = 0;
+        View.Buffer.NumElements = ElementCount;
+        View.Buffer.StructureByteStride = Stride;
+        View.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+
+        D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
+        Cpu.ptr += static_cast<SIZE_T>(ResourceCount) * ResourceIncrement;
+        Device->CreateShaderResourceView(Structured.GetResource(), &View, Cpu);
+        OutIndex = ResourceCount;
+        ++ResourceCount;
+        return true;
+    }
+
+    bool D3D12Device::UpdateBufferShaderResourceView(
+        RHIBuffer& Buffer,
+        uint32 ElementCount,
+        uint32 Stride,
+        uint32 Index,
+        std::string* ErrorMessage)
+    {
+        constexpr uint32 ResourceCapacity = 1024;
+        if (ResourceHeap == nullptr || Index >= ResourceCount || Index >= ResourceCapacity || ElementCount == 0 || Stride == 0)
+        {
+            SetErrorMessage(ErrorMessage, "Shader resource descriptor is missing");
+            return false;
+        }
+
+        auto& Structured = static_cast<D3D12Buffer&>(Buffer);
+        D3D12_SHADER_RESOURCE_VIEW_DESC View{};
+        View.Format = DXGI_FORMAT_UNKNOWN;
+        View.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+        View.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        View.Buffer.FirstElement = 0;
+        View.Buffer.NumElements = ElementCount;
+        View.Buffer.StructureByteStride = Stride;
+        View.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+
+        D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
+        Cpu.ptr += static_cast<SIZE_T>(Index) * ResourceIncrement;
+        Device->CreateShaderResourceView(Structured.GetResource(), &View, Cpu);
+        return true;
+    }
+
     std::unique_ptr<RHIBuffer> D3D12Device::CreateIndirectBuffer(
         const RHIBufferDesc& Desc,
         std::string* ErrorMessage)

@@ -2,6 +2,7 @@
     "Light": [
         {
             "Type": "PointLight",
+            "Index": 0,
             "Position": [
                 0.916245,
                 5.903862,
@@ -13,10 +14,12 @@
                 1.0
             ],
             "Intensity": 10.0,
-            "Radius": 10.0
+            "Radius": 10.0,
+            "CastShadow": true
         },
         {
             "Type": "PointLight",
+            "Index": 1,
             "Position": [
                 3.0,
                 2.32,
@@ -28,10 +31,12 @@
                 1.0
             ],
             "Intensity": 0.1,
-            "Radius": 10.0
+            "Radius": 10.0,
+            "CastShadow": true
         },
         {
             "Type": "DirectLight",
+            "Index": 0,
             "Direction": [
                 0.0,
                 -0.694658,
@@ -42,7 +47,9 @@
                 1.0,
                 1.0
             ],
-            "Intensity": 2.0
+            "Intensity": 2.0,
+            "Atmosphere": true,
+            "CastShadow": true
         },
         {
             "Type": "SkyLight",

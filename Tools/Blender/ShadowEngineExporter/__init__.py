@@ -401,15 +401,14 @@ class SHADOWENGINE_OT_export_assets(Operator):
 def export_lights(context, point_radius, point_energy_scale):
     lights = []
     warnings = []
-    wrote_sun = False
+    direct_index = 0
+    point_index = 0
+    area_index = 0
     for obj in context.scene.objects:
         if obj.type != "LIGHT":
             continue
         light = obj.data
         if light.type == "SUN":
-            if wrote_sun:
-                warnings.append(f"Skipped extra sun {obj.name}; the scene allows one DirectLight.")
-                continue
             direction = to_gltf_vector(-(obj.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0))))
             if direction.length <= 0.0001:
                 warnings.append(f"Skipped sun {obj.name}; its direction is zero.")
@@ -417,21 +416,27 @@ def export_lights(context, point_radius, point_energy_scale):
             direction.normalize()
             lights.append({
                 "Type": "DirectLight",
+                "Index": direct_index,
                 "Direction": color3(direction),
                 "Color": color3(light.color),
                 "Intensity": rounded(light.energy),
+                "Atmosphere": True,
+                "CastShadow": bool(light.use_shadow),
             })
-            wrote_sun = True
+            direct_index += 1
         elif light.type == "POINT":
             position = to_gltf_vector(obj.matrix_world.translation)
             radius = float(obj["Radius"]) if "Radius" in obj else point_radius
             lights.append({
                 "Type": "PointLight",
+                "Index": point_index,
                 "Position": color3(position),
                 "Color": color3(light.color),
                 "Intensity": rounded(max(light.energy, 0.0) * point_energy_scale),
                 "Radius": rounded(max(radius, 0.001)),
+                "CastShadow": bool(light.use_shadow),
             })
+            point_index += 1
         elif light.type == "AREA":
             direction = to_gltf_vector(-(obj.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0))))
             if direction.length <= 0.0001:
@@ -448,6 +453,7 @@ def export_lights(context, point_radius, point_energy_scale):
             radius = float(obj["Radius"]) if "Radius" in obj else point_radius
             lights.append({
                 "Type": "AreaLight",
+                "Index": area_index,
                 "Position": color3(position),
                 "Direction": color3(direction),
                 "Width": rounded(width),
@@ -455,7 +461,9 @@ def export_lights(context, point_radius, point_energy_scale):
                 "Color": color3(light.color),
                 "Intensity": rounded(max(light.energy, 0.0) * point_energy_scale),
                 "Radius": rounded(max(radius, 0.001)),
+                "CastShadow": bool(light.use_shadow),
             })
+            area_index += 1
         else:
             continue
 

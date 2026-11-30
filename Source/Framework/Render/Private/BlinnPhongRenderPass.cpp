@@ -37,12 +37,16 @@ namespace ShadowEngine
             float LightColor[4];
             float PreviousViewProjection[16];
             float PreviousWorld[16];
+            uint32 DirectLightBuffer;
+            uint32 DirectLightCount;
+            uint32 DirectPad0;
+            uint32 DirectPad1;
         };
     }
 
     bool BlinnPhongRenderPass::Execute(const RenderQueue& Queue, const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuObjectConstants) == 368);
+        static_assert(sizeof(GpuObjectConstants) == 384);
         static_assert(sizeof(GpuObjectConstants) <= 1024);
         if (Context.Device == nullptr || Context.SwapChain == nullptr || Context.CommandList == nullptr ||
             Context.ConstantBuffer == nullptr || Context.DepthBuffer == nullptr || Context.Assets == nullptr ||
@@ -68,9 +72,9 @@ namespace ShadowEngine
         const Vec3 CameraPosition = Context.View->GetPosition();
 
         DirectLightRenderProxy Light{};
-        if (Context.DirectLight != nullptr)
+        if (Context.DirectLights != nullptr && !Context.DirectLights->empty())
         {
-            Light = *Context.DirectLight;
+            Light = Context.DirectLights->front();
         }
 
         std::vector<uint8> Constants(Items.size() * Context.ConstantAlignment);
@@ -107,6 +111,8 @@ namespace ShadowEngine
             Slot.LightColor[3] = Light.Intensity;
             std::memcpy(Slot.PreviousViewProjection, Slot.ViewProjection, sizeof(Slot.PreviousViewProjection));
             std::memcpy(Slot.PreviousWorld, Slot.World, sizeof(Slot.PreviousWorld));
+            Slot.DirectLightBuffer = Context.DirectLightBuffer;
+            Slot.DirectLightCount = Context.DirectLightCount;
             MaterialParameter::TextureBinding Textures;
             std::map<std::string, std::array<float, 4>> ScalarValues;
             if (Parameter != nullptr)

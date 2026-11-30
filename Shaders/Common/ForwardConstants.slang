@@ -15,7 +15,6 @@ cbuffer SceneConstants : register(b0)
     MaterialSurfaceData Surface;
     uint4 MaterialPadding0;
     uint4 MaterialPadding1;
-    ForwardDirectLight Direct;
     ForwardPointLight Point[ForwardPointLightCapacity];
     ForwardAreaLight Area[ForwardAreaLightCapacity];
     ForwardSkyLight Sky;

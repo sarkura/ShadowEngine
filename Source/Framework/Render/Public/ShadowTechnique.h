@@ -20,12 +20,12 @@ namespace ShadowEngine
 
     struct ForwardShadowBinding
     {
-        float LevelRow[4][4][4] = {};
         float Settings[4] = {};
         float VirtualInfo[4] = {};
         uint32 DirectMap = InvalidShaderDescriptor;
         uint32 PageTable = InvalidShaderDescriptor;
         uint32 PageSampler = InvalidShaderDescriptor;
+        uint32 DirectLightBuffer = InvalidShaderDescriptor;
     };
 
     class ShadowTechnique : public NonCopyable
@@ -40,7 +40,7 @@ namespace ShadowEngine
                 const std::vector<MeshRenderProxy>& Casters,
                 const AssetManager& Assets,
                 const Camera& View,
-                const DirectLightRenderProxy* DirectLight,
+                const std::vector<DirectLightRenderProxy>& DirectLights,
                 const std::vector<PointLightRenderProxy>& PointLights,
                 const std::vector<AreaLightRenderProxy>& AreaLights,
                 std::string* ErrorMessage) = 0;
@@ -51,6 +51,8 @@ namespace ShadowEngine
                 const std::vector<MeshRenderProxy>& Casters) = 0;
 
             [[nodiscard]] virtual const ForwardShadowBinding& GetBinding() const = 0;
+
+            [[nodiscard]] virtual const std::vector<GpuDirectLight>& GetDirectLights() const = 0;
     };
 
     [[nodiscard]] std::unique_ptr<ShadowTechnique> CreateShadowTechnique();

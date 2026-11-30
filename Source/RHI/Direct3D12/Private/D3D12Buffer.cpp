@@ -121,6 +121,61 @@ namespace ShadowEngine
         return true;
     }
 
+    bool D3D12Buffer::InitializeStructured(
+        ID3D12Device* Device,
+        uint32 ElementCount,
+        uint32 InStride,
+        std::string* ErrorMessage)
+    {
+        if (ElementCount == 0 || InStride == 0)
+        {
+            SetErrorMessage(ErrorMessage, "Structured buffer is empty");
+            return false;
+        }
+
+        D3D12_HEAP_PROPERTIES HeapProperties{};
+        HeapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
+        HeapProperties.CreationNodeMask = 1;
+        HeapProperties.VisibleNodeMask = 1;
+
+        const uint32 InSize = ElementCount * InStride;
+        D3D12_RESOURCE_DESC ResourceDesc{};
+        ResourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        ResourceDesc.Width = InSize;
+        ResourceDesc.Height = 1;
+        ResourceDesc.DepthOrArraySize = 1;
+        ResourceDesc.MipLevels = 1;
+        ResourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+        ResourceDesc.SampleDesc.Count = 1;
+        ResourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+        const HRESULT Result = Device->CreateCommittedResource(
+            &HeapProperties,
+            D3D12_HEAP_FLAG_NONE,
+            &ResourceDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            nullptr,
+            IID_PPV_ARGS(Resource.GetAddressOf()));
+        if (FAILED(Result))
+        {
+            SetErrorMessage(ErrorMessage, "CreateCommittedResource failed: " + FormatHResult(Result));
+            return false;
+        }
+
+        void* Mapped = nullptr;
+        if (FAILED(Resource->Map(0, nullptr, &Mapped)))
+        {
+            SetErrorMessage(ErrorMessage, "ID3D12Resource::Map failed for the structured buffer");
+            return false;
+        }
+
+        MappedData = static_cast<uint8*>(Mapped);
+        std::memset(MappedData, 0, InSize);
+        Size = InSize;
+        Stride = InStride;
+        return true;
+    }
+
     bool D3D12Buffer::InitializeIndirect(
         ID3D12Device* Device,
         const RHIBufferDesc& Desc,

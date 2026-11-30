@@ -38,14 +38,18 @@ namespace ShadowEngine
             Out.Meshes.push_back(std::move(Mesh));
         }
 
-        Out.bHasDirectLight = InScene.HasDirectLight();
-        Out.DirectLight = {};
-        if (Out.bHasDirectLight)
+        Out.DirectLights.clear();
+        Out.DirectLights.reserve(InScene.GetDirectLights().size());
+        for (const DirectLight& Item : InScene.GetDirectLights())
         {
-            const DirectLight& Item = InScene.GetDirectLight();
-            Item.GetDirection(Out.DirectLight.Direction);
-            Item.GetColor(Out.DirectLight.Color);
-            Out.DirectLight.Intensity = Item.GetIntensity();
+            DirectLightRenderProxy Light;
+            Item.GetDirection(Light.Direction);
+            Item.GetColor(Light.Color);
+            Light.Intensity = Item.GetIntensity();
+            Light.bAtmosphere = Item.GetAtmosphere();
+            Light.bCastShadow = Item.GetCastShadow();
+            Light.Index = Item.GetIndex();
+            Out.DirectLights.push_back(Light);
         }
 
         Out.PointLights.clear();
@@ -57,6 +61,8 @@ namespace ShadowEngine
             Item.GetColor(Light.Color);
             Light.Radius = Item.GetRadius();
             Light.Intensity = Item.GetIntensity();
+            Light.bCastShadow = Item.GetCastShadow();
+            Light.Index = Item.GetIndex();
             Out.PointLights.push_back(Light);
         }
 
@@ -72,6 +78,8 @@ namespace ShadowEngine
             Light.Width = Item.GetWidth();
             Light.Height = Item.GetHeight();
             Light.Intensity = Item.GetIntensity();
+            Light.bCastShadow = Item.GetCastShadow();
+            Light.Index = Item.GetIndex();
             const Vec3 Forward(Light.Direction[0], Light.Direction[1], Light.Direction[2]);
             const Vec3 Reference = (Forward.y > 0.99F || Forward.y < -0.99F) ? Vec3(0.0F, 0.0F, 1.0F) : Vec3(0.0F, 1.0F, 0.0F);
             const Vec3 Tangent = GLMAdapter::Normalize(GLMAdapter::Cross(Reference, Forward));

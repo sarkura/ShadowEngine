@@ -11,4 +11,8 @@ struct PerObjectData
     float4 LightColor;
     float4x4 PreviousViewProjection;
     float4x4 PreviousWorld;
+    uint DirectLightBuffer;
+    uint DirectLightCount;
+    uint DirectPad0;
+    uint DirectPad1;
 };

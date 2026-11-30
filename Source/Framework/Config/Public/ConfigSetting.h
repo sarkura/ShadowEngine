@@ -89,6 +89,9 @@ namespace ShadowEngine
             float Radius = 0.0F;
             float Width = 0.0F;
             float Height = 0.0F;
+            bool bAtmosphere = true;
+            bool bCastShadow = true;
+            int Index = 0;
         };
 
         struct Setting

@@ -8,16 +8,10 @@ namespace ShadowEngine
         return Entities.back();
     }
 
-    bool Scene::CreateDirectLight()
+    DirectLight& Scene::CreateDirectLight()
     {
-        if (bHasDirectLight)
-        {
-            return false;
-        }
-
-        DirectLight = {};
-        bHasDirectLight = true;
-        return true;
+        DirectLights.emplace_back();
+        return DirectLights.back();
     }
 
     PointLight& Scene::CreatePointLight()
@@ -51,17 +45,12 @@ namespace ShadowEngine
 
     bool Scene::HasDirectLight() const
     {
-        return bHasDirectLight;
+        return !DirectLights.empty();
     }
 
-    const DirectLight& Scene::GetDirectLight() const
+    const std::vector<DirectLight>& Scene::GetDirectLights() const
     {
-        return DirectLight;
-    }
-
-    DirectLight& Scene::GetDirectLight()
-    {
-        return DirectLight;
+        return DirectLights;
     }
 
     const std::deque<PointLight>& Scene::GetPointLights() const

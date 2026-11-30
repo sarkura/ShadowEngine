@@ -8,10 +8,16 @@ namespace ShadowEngine
             void SetDirection(float X, float Y, float Z);
             void SetColor(float R, float G, float B);
             void SetIntensity(float Intensity);
+            void SetAtmosphere(bool bAtmosphere);
+            void SetCastShadow(bool bCastShadow);
+            void SetIndex(int Index);
 
             void GetDirection(float Out[3]) const;
             void GetColor(float Out[3]) const;
             [[nodiscard]] float GetIntensity() const;
+            [[nodiscard]] bool GetAtmosphere() const;
+            [[nodiscard]] bool GetCastShadow() const;
+            [[nodiscard]] int GetIndex() const;
 
         private:
             float DirectionX = 0.0F;
@@ -21,7 +27,10 @@ namespace ShadowEngine
             float ColorG = 1.0F;
             float ColorB = 1.0F;
             float Intensity = 1.0F;
-    };
+            bool bAtmosphere = true;
+            bool bCastShadow = true;
+            int Index = 0;
+        };
 
     class PointLight final
     {
@@ -30,11 +39,15 @@ namespace ShadowEngine
             void SetColor(float R, float G, float B);
             void SetIntensity(float Intensity);
             void SetRadius(float Radius);
+            void SetCastShadow(bool bCastShadow);
+            void SetIndex(int Index);
 
             void GetPosition(float Out[3]) const;
             void GetColor(float Out[3]) const;
             [[nodiscard]] float GetIntensity() const;
             [[nodiscard]] float GetRadius() const;
+            [[nodiscard]] bool GetCastShadow() const;
+            [[nodiscard]] int GetIndex() const;
 
         private:
             float PositionX = 0.0F;
@@ -45,6 +58,8 @@ namespace ShadowEngine
             float ColorB = 1.0F;
             float Intensity = 1.0F;
             float Radius = 8.0F;
+            bool bCastShadow = true;
+            int Index = 0;
     };
 
     class AreaLight final
@@ -56,6 +71,8 @@ namespace ShadowEngine
             void SetIntensity(float Intensity);
             void SetRadius(float Radius);
             void SetSize(float Width, float Height);
+            void SetCastShadow(bool bCastShadow);
+            void SetIndex(int Index);
 
             void GetPosition(float Out[3]) const;
             void GetDirection(float Out[3]) const;
@@ -64,6 +81,8 @@ namespace ShadowEngine
             [[nodiscard]] float GetRadius() const;
             [[nodiscard]] float GetWidth() const;
             [[nodiscard]] float GetHeight() const;
+            [[nodiscard]] bool GetCastShadow() const;
+            [[nodiscard]] int GetIndex() const;
 
         private:
             float PositionX = 0.0F;
@@ -79,6 +98,8 @@ namespace ShadowEngine
             float Radius = 8.0F;
             float Width = 1.0F;
             float Height = 1.0F;
+            bool bCastShadow = true;
+            int Index = 0;
     };
 
     class SkyLight final

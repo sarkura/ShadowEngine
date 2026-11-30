@@ -134,17 +134,13 @@ namespace ShadowEngine
         {
             if (LightConfig.Type == EnvironmentSetting::LightType::Direct)
             {
-                if (!MainScene->CreateDirectLight())
-                {
-                    SetErrorMessage(ErrorMessage, "Scene already has a directional light");
-                    Finalize();
-                    return false;
-                }
-
-                DirectLight& Light = MainScene->GetDirectLight();
+                DirectLight& Light = MainScene->CreateDirectLight();
                 Light.SetDirection(LightConfig.Direction[0], LightConfig.Direction[1], LightConfig.Direction[2]);
                 Light.SetColor(LightConfig.Color[0], LightConfig.Color[1], LightConfig.Color[2]);
                 Light.SetIntensity(LightConfig.Intensity);
+                Light.SetAtmosphere(LightConfig.bAtmosphere);
+                Light.SetCastShadow(LightConfig.bCastShadow);
+                Light.SetIndex(LightConfig.Index);
             }
             else if (LightConfig.Type == EnvironmentSetting::LightType::Point)
             {
@@ -153,6 +149,8 @@ namespace ShadowEngine
                 Light.SetColor(LightConfig.Color[0], LightConfig.Color[1], LightConfig.Color[2]);
                 Light.SetIntensity(LightConfig.Intensity);
                 Light.SetRadius(LightConfig.Radius);
+                Light.SetCastShadow(LightConfig.bCastShadow);
+                Light.SetIndex(LightConfig.Index);
             }
             else if (LightConfig.Type == EnvironmentSetting::LightType::Area)
             {
@@ -162,6 +160,8 @@ namespace ShadowEngine
                 Light.SetColor(LightConfig.Color[0], LightConfig.Color[1], LightConfig.Color[2]);
                 Light.SetIntensity(LightConfig.Intensity);
                 Light.SetRadius(LightConfig.Radius);
+                Light.SetCastShadow(LightConfig.bCastShadow);
+                Light.SetIndex(LightConfig.Index);
                 Light.SetSize(LightConfig.Width, LightConfig.Height);
             }
             else

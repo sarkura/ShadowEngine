@@ -1,6 +1,16 @@
 #include "../Common/PostConstants.slang"
 #include "../Common/ColorSpace.slang"
 
+float3 AcesFitted(float3 Color)
+{
+    const float A = 2.51;
+    const float B = 0.03;
+    const float C = 2.43;
+    const float D = 0.59;
+    const float E = 0.14;
+    return saturate((Color * (A * Color + B)) / (Color * (C * Color + D) + E));
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeMain(uint3 DispatchThreadID : SV_DispatchThreadID)
@@ -28,7 +38,7 @@ void ComputeMain(uint3 DispatchThreadID : SV_DispatchThreadID)
     }
     const float3 Linear = Color.SampleLevel(ClampSampler, Uv, 0).rgb + BloomColor * Strength;
     const float3 Exposed = Linear * Exposure;
-    const float3 Mapped = saturate(Exposed / (Exposed + 1.0));
+    const float3 Mapped = AcesFitted(Exposed);
     float3 Encoded = LinearToSrgb(Mapped);
     if ((PostFlags & PostFlagDither) != 0)
     {

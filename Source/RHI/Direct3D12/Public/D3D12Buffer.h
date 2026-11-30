@@ -28,6 +28,12 @@ namespace ShadowEngine
                 uint32 InSize,
                 std::string* ErrorMessage = nullptr);
 
+            bool InitializeStructured(
+                ID3D12Device* Device,
+                uint32 ElementCount,
+                uint32 InStride,
+                std::string* ErrorMessage = nullptr);
+
             bool InitializeIndirect(
                 ID3D12Device* Device,
                 const RHIBufferDesc& Desc,

@@ -36,7 +36,9 @@ namespace ShadowEngine
         const std::vector<MeshBatch>* Batches = nullptr;
         const std::unordered_map<uint32, uint32>* TextureDescriptors = nullptr;
         const std::unordered_map<uint32, std::unique_ptr<RHISampler>>* Samplers = nullptr;
-        const DirectLightRenderProxy* DirectLight = nullptr;
+        const std::vector<DirectLightRenderProxy>* DirectLights = nullptr;
+        uint32 DirectLightBuffer = 0xffffffff;
+        uint32 DirectLightCount = 0;
         const std::vector<PointLightRenderProxy>* PointLights = nullptr;
         const std::vector<AreaLightRenderProxy>* AreaLights = nullptr;
         const SkyLightRenderProxy* SkyLight = nullptr;

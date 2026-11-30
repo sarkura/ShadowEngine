@@ -1,6 +1,7 @@
 #include "ForwardLightSample.slang"
 #include "ImageBasedLighting.slang"
 #include "ShadowSample.slang"
+#include "../Common/DescriptorHeap.slang"
 
 float3 ShadeGgx(
     float3 Albedo,
@@ -33,20 +34,40 @@ float3 ShadeGgx(
 
 float3 ShadeDirectional(MaterialSample Material, float3 Normal, float3 ToView, float3 WorldPosition)
 {
-    if (Direct.Color.a <= 0.0)
+    if (PerObject.DirectLightCount == 0)
     {
         return float3(0.0, 0.0, 0.0);
     }
 
-    const float3 ToLight = normalize(-Direct.Direction.xyz);
-    if (dot(Normal, ToLight) <= 0.0)
+    const StructuredBuffer<ForwardDirectLight> Lights =
+        LoadResourceDescriptor<StructuredBuffer<ForwardDirectLight>>(PerObject.DirectLightBuffer);
+    float3 Sum = float3(0.0, 0.0, 0.0);
+    for (uint Index = 0; Index < PerObject.DirectLightCount; ++Index)
     {
-        return float3(0.0, 0.0, 0.0);
-    }
+        const ForwardDirectLight Light = Lights[Index];
+        if (Light.Color.a <= 0.0)
+        {
+            continue;
+        }
 
-    const float Visibility = DirectShadowVisibility(WorldPosition, Normal);
-    const float3 Radiance = Direct.Color.rgb * Direct.Color.a * Visibility;
-    return ShadeGgx(Material.Albedo, Material.Metallic, Material.Roughness, Normal, ToView, ToLight, Radiance);
+        const float3 ToLight = normalize(-Light.Direction.xyz);
+        if (dot(Normal, ToLight) <= 0.0)
+        {
+            continue;
+        }
+
+        const float Visibility = DirectShadowVisibility(Light, WorldPosition, Normal);
+        const float3 Radiance = Light.Color.rgb * Light.Color.a * Visibility;
+        if (Light.Direction.w > 0.0)
+        {
+            Sum += ShadeGgx(Material.Albedo, Material.Metallic, Material.Roughness, Normal, ToView, ToLight, Radiance);
+        }
+        else
+        {
+            Sum += Material.Albedo * saturate(dot(Normal, ToLight)) * Radiance;
+        }
+    }
+    return Sum;
 }
 
 float3 ShadePoint(ForwardPointLight Light, int LightIndex, MaterialSample Material, float3 Normal, float3 WorldPosition, float3 ToView)

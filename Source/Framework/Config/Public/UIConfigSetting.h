@@ -22,7 +22,6 @@ namespace ShadowEngine
 
         struct DeferredLightUIParameter
         {
-            bool bDirectionalShadow = true;
             float ShadowNormalBias = 0.01F;
             bool bImageBasedLighting = true;
             bool bSkyBackground = true;
@@ -58,7 +57,6 @@ namespace ShadowEngine
 
         struct ForwardLightUIParameter
         {
-            bool bDirectionalShadow = true;
             float ShadowNormalBias = 0.01F;
             bool bImageBasedLighting = true;
             bool bSkyBackground = true;

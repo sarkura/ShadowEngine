@@ -32,6 +32,16 @@ namespace ShadowEngine
         Intensity = InIntensity;
     }
 
+    void DirectLight::SetAtmosphere(bool bInAtmosphere)
+    {
+        bAtmosphere = bInAtmosphere;
+    }
+
+    void DirectLight::SetCastShadow(bool bInCastShadow)
+    {
+        bCastShadow = bInCastShadow;
+    }
+
     void DirectLight::GetDirection(float Out[3]) const
     {
         Out[0] = DirectionX;
@@ -49,6 +59,26 @@ namespace ShadowEngine
     float DirectLight::GetIntensity() const
     {
         return Intensity;
+    }
+
+    bool DirectLight::GetAtmosphere() const
+    {
+        return bAtmosphere;
+    }
+
+    bool DirectLight::GetCastShadow() const
+    {
+        return bCastShadow;
+    }
+
+    void DirectLight::SetIndex(int InIndex)
+    {
+        Index = InIndex;
+    }
+
+    int DirectLight::GetIndex() const
+    {
+        return Index;
     }
 
     void PointLight::SetPosition(float X, float Y, float Z)
@@ -75,6 +105,11 @@ namespace ShadowEngine
         Radius = InRadius > 0.0001F ? InRadius : 0.0001F;
     }
 
+    void PointLight::SetCastShadow(bool bInCastShadow)
+    {
+        bCastShadow = bInCastShadow;
+    }
+
     void PointLight::GetPosition(float Out[3]) const
     {
         Out[0] = PositionX;
@@ -97,6 +132,21 @@ namespace ShadowEngine
     float PointLight::GetRadius() const
     {
         return Radius;
+    }
+
+    bool PointLight::GetCastShadow() const
+    {
+        return bCastShadow;
+    }
+
+    void PointLight::SetIndex(int InIndex)
+    {
+        Index = InIndex;
+    }
+
+    int PointLight::GetIndex() const
+    {
+        return Index;
     }
 
     void AreaLight::SetPosition(float X, float Y, float Z)
@@ -137,6 +187,11 @@ namespace ShadowEngine
     void AreaLight::SetRadius(float InRadius)
     {
         Radius = InRadius > 0.0001F ? InRadius : 0.0001F;
+    }
+
+    void AreaLight::SetCastShadow(bool bInCastShadow)
+    {
+        bCastShadow = bInCastShadow;
     }
 
     void AreaLight::SetSize(float InWidth, float InHeight)
@@ -184,6 +239,21 @@ namespace ShadowEngine
     float AreaLight::GetHeight() const
     {
         return Height;
+    }
+
+    bool AreaLight::GetCastShadow() const
+    {
+        return bCastShadow;
+    }
+
+    void AreaLight::SetIndex(int InIndex)
+    {
+        Index = InIndex;
+    }
+
+    int AreaLight::GetIndex() const
+    {
+        return Index;
     }
 
     void SkyLight::SetColor(float R, float G, float B)

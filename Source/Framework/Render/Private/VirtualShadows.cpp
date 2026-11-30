@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <span>
 
 namespace ShadowEngine
@@ -27,18 +28,17 @@ namespace ShadowEngine
         constexpr uint32 PagesPerAxis = 8;
         constexpr uint32 ClipLevelCount = 4;
         constexpr uint32 PhysicalPagesX = 16;
-        constexpr uint32 PhysicalPagesY = 16;
-        constexpr uint32 PhysicalPageCount = PhysicalPagesX * PhysicalPagesY;
-        constexpr uint32 AtlasWidth = PhysicalPagesX * PageSize;
-        constexpr uint32 AtlasHeight = PhysicalPagesY * PageSize;
+        constexpr uint32 MaxPhysicalPages = PhysicalPagesX * 128;
+        constexpr uint32 LocalShadowReserve = 256;
+        constexpr uint32 DirectionalPageLimit = MaxPhysicalPages - LocalShadowReserve;
+        constexpr uint32 DirectionalShadowCapacity = 2;
         constexpr uint32 PointShadowCapacity = 4;
         constexpr uint32 PointFaceCount = 6;
-        constexpr uint32 AreaShadowCapacity = 1;
-        constexpr uint32 AreaShadowBase = ClipLevelCount + PointShadowCapacity * PointFaceCount;
-        constexpr uint32 ShadowLevelCount = AreaShadowBase + AreaShadowCapacity;
+        constexpr uint32 AreaShadowCapacity = 2;
+        constexpr uint32 PointLevelCount = PointShadowCapacity * PointFaceCount;
+        constexpr uint32 AreaLevelCount = AreaShadowCapacity;
         const float AreaShadowTanHalf = std::tan(GLMAdapter::Radians(60.0F));
         constexpr uint32 PageTableWidth = PagesPerAxis;
-        constexpr uint32 PageTableHeight = PagesPerAxis * ShadowLevelCount;
         constexpr float PointShadowNear = 0.05F;
         constexpr uint32 ShadowConstantSlots = 4096;
         constexpr uint32 ShadowConstantStride = 1024;
@@ -469,23 +469,10 @@ namespace ShadowEngine
             return false;
         }
 
-        Atlas = Device.CreateDepthTexture(AtlasWidth, AtlasHeight, ErrorMessage);
+        PhysicalPagesY = 16;
+        PhysicalPageCapacity = PhysicalPagesX * PhysicalPagesY;
+        Atlas = Device.CreateDepthTexture(PhysicalPagesX * PageSize, PhysicalPagesY * PageSize, ErrorMessage);
         if (Atlas == nullptr || !Device.CreateShaderResourceView(*Atlas, AtlasDescriptor, ErrorMessage))
-        {
-            return false;
-        }
-
-        PagePixels.assign(static_cast<size_t>(PageTableWidth) * PageTableHeight * 4, 0);
-        RHITextureMipDesc Mip;
-        Mip.Width = PageTableWidth;
-        Mip.Height = PageTableHeight;
-        Mip.Pixels = PagePixels.data();
-        Mip.Size = static_cast<uint32>(PagePixels.size());
-        RHITextureDesc PageDesc;
-        PageDesc.Format = ERHIFormat::R8G8B8A8_UNorm;
-        PageDesc.Mips = std::span<const RHITextureMipDesc>(&Mip, 1);
-        PageTable = Device.CreateTexture(PageDesc, ErrorMessage);
-        if (PageTable == nullptr || !Device.CreateShaderResourceView(*PageTable, PageDescriptor, ErrorMessage))
         {
             return false;
         }
@@ -497,7 +484,12 @@ namespace ShadowEngine
             return false;
         }
 
+        ShadowDevice = &Device;
         PageSamplerDescriptor = PageSampler->GetDescriptorIndex();
+        if (!EnsurePageTable(PointLevelCount + AreaLevelCount, ErrorMessage))
+        {
+            return false;
+        }
         bReady = true;
         Log::Info(
             "Virtual shadows ready: {} clip levels, {} point faces, {} area face, page {}, atlas {}x{}",
@@ -505,8 +497,100 @@ namespace ShadowEngine
             PointFaceCount,
             AreaShadowCapacity,
             PageSize,
-            AtlasWidth,
-            AtlasHeight);
+            PhysicalPagesX * PageSize,
+            PhysicalPagesY * PageSize);
+        return true;
+    }
+
+    bool VirtualShadows::EnsurePageTable(uint32 LevelCount, std::string* ErrorMessage)
+    {
+        const uint32 Height = PagesPerAxis * LevelCount;
+        if (PageTable != nullptr && PageTableHeight == Height)
+        {
+            return true;
+        }
+
+        if (ShadowDevice == nullptr)
+        {
+            SetErrorMessage(ErrorMessage, "Virtual shadow maps are not ready");
+            return false;
+        }
+
+        PagePixels.assign(static_cast<size_t>(PageTableWidth) * Height * 4, 0);
+        RHITextureMipDesc Mip;
+        Mip.Width = PageTableWidth;
+        Mip.Height = Height;
+        Mip.Pixels = PagePixels.data();
+        Mip.Size = static_cast<uint32>(PagePixels.size());
+        RHITextureDesc PageDesc;
+        PageDesc.Format = ERHIFormat::R8G8B8A8_UNorm;
+        PageDesc.Mips = std::span<const RHITextureMipDesc>(&Mip, 1);
+        std::unique_ptr<RHITexture> Next = ShadowDevice->CreateTexture(PageDesc, ErrorMessage);
+        if (Next == nullptr)
+        {
+            return false;
+        }
+
+        if (PageDescriptor == InvalidShaderDescriptor)
+        {
+            if (!ShadowDevice->CreateShaderResourceView(*Next, PageDescriptor, ErrorMessage))
+            {
+                return false;
+            }
+        }
+        else if (!ShadowDevice->UpdateShaderResourceView(*Next, PageDescriptor, ErrorMessage))
+        {
+            return false;
+        }
+
+        PageTable = std::move(Next);
+        PageTableHeight = Height;
+        return true;
+    }
+
+    bool VirtualShadows::EnsureAtlas(uint32 PageCount, std::string* ErrorMessage)
+    {
+        const uint32 Clamped = std::min(PageCount, MaxPhysicalPages);
+        uint32 Rows = (Clamped + PhysicalPagesX - 1) / PhysicalPagesX;
+        if (Rows < 16)
+        {
+            Rows = 16;
+        }
+        if (Atlas != nullptr && Rows <= PhysicalPagesY)
+        {
+            return true;
+        }
+
+        if (ShadowDevice == nullptr)
+        {
+            SetErrorMessage(ErrorMessage, "Virtual shadow maps are not ready");
+            return false;
+        }
+
+        const uint32 Width = PhysicalPagesX * PageSize;
+        const uint32 Height = Rows * PageSize;
+        std::unique_ptr<RHITexture> Next = ShadowDevice->CreateDepthTexture(Width, Height, ErrorMessage);
+        if (Next == nullptr)
+        {
+            return false;
+        }
+
+        if (AtlasDescriptor == InvalidShaderDescriptor)
+        {
+            if (!ShadowDevice->CreateShaderResourceView(*Next, AtlasDescriptor, ErrorMessage))
+            {
+                return false;
+            }
+        }
+        else if (!ShadowDevice->UpdateShaderResourceView(*Next, AtlasDescriptor, ErrorMessage))
+        {
+            return false;
+        }
+
+        Atlas = std::move(Next);
+        PhysicalPagesY = Rows;
+        PhysicalPageCapacity = PhysicalPagesX * Rows;
+        Log::Info("Virtual shadow atlas grew to {}x{} ({} pages)", Width, Height, PhysicalPageCapacity);
         return true;
     }
 
@@ -515,7 +599,7 @@ namespace ShadowEngine
         const std::vector<MeshRenderProxy>& Casters,
         const AssetManager& Assets,
         const Camera& View,
-        const DirectLightRenderProxy* DirectLight,
+        const std::vector<DirectLightRenderProxy>& DirectLights,
         const std::vector<PointLightRenderProxy>& PointLights,
         const std::vector<AreaLightRenderProxy>& AreaLights,
         std::string* ErrorMessage)
@@ -528,186 +612,243 @@ namespace ShadowEngine
 
         bDirectActive = false;
         Pages.clear();
-        CasterBounds.clear();
+        DirectionalSets.clear();
+        PreparedLights.clear();
         WorldCasters.clear();
         ActivePoints[0] = {};
         ActivePoints[1] = {};
         ActivePoints[2] = {};
         ActivePoints[3] = {};
         ActiveAreas[0] = {};
-        std::fill(PagePixels.begin(), PagePixels.end(), static_cast<uint8>(0));
-        for (ClipLevel& Level : Levels)
+        ActiveAreas[1] = {};
+
+        uint32 CasterCount = 0;
+        std::vector<uint32> SkippedDirectional;
+        for (size_t LightIndex = 0; LightIndex < DirectLights.size(); ++LightIndex)
         {
-            Level = {};
+            const DirectLightRenderProxy& Light = DirectLights[LightIndex];
+            const Vec3 Direction(Light.Direction[0], Light.Direction[1], Light.Direction[2]);
+            if (!Light.bCastShadow || Light.Intensity <= 0.0F || GLMAdapter::Length(Direction) < 0.0001F)
+            {
+                continue;
+            }
+            if (CasterCount < DirectionalShadowCapacity)
+            {
+                ++CasterCount;
+            }
+            else
+            {
+                SkippedDirectional.push_back(static_cast<uint32>(LightIndex));
+            }
         }
+        DirectionalLevelCount = CasterCount * ClipLevelCount;
+        AreaLevelBase = DirectionalLevelCount + PointLevelCount;
+        const uint32 LevelCount = AreaLevelBase + AreaLevelCount;
+        if (!EnsurePageTable(LevelCount, ErrorMessage))
+        {
+            return false;
+        }
+        std::fill(PagePixels.begin(), PagePixels.end(), static_cast<uint8>(0));
 
         const UIManager::LightState LightSettings = UIManager::Get().GetState().Light;
         Binding = {};
-        Binding.Settings[0] = static_cast<float>(ShadowLevelCount);
+        Binding.Settings[0] = static_cast<float>(LevelCount);
         Binding.Settings[1] = LightSettings.ShadowNormalBias;
+        Binding.Settings[2] = static_cast<float>(DirectionalLevelCount);
+        Binding.Settings[3] = static_cast<float>(DirectLights.size());
         Binding.VirtualInfo[0] = static_cast<float>(PagesPerAxis);
         Binding.VirtualInfo[1] = static_cast<float>(PageSize);
         Binding.VirtualInfo[2] = static_cast<float>(PhysicalPagesX);
         Binding.VirtualInfo[3] = static_cast<float>(PhysicalPagesY);
 
-        const Vec3 RawDirection = DirectLight == nullptr
-            ? Vec3(0.0F)
-            : Vec3(DirectLight->Direction[0], DirectLight->Direction[1], DirectLight->Direction[2]);
-        const bool bMarkDirectional = LightSettings.bDirectionalShadow && DirectLight != nullptr && DirectLight->Intensity > 0.0F &&
-            GLMAdapter::Length(RawDirection) >= 0.0001F;
+        PreparedLights.resize(DirectLights.size());
+        std::vector<uint32> DroppedDirectional(DirectLights.size());
         uint32 Physical = 0;
-        if (bMarkDirectional)
+        uint32 CasterSlot = 0;
+        for (size_t LightIndex = 0; LightIndex < DirectLights.size(); ++LightIndex)
         {
+            const DirectLightRenderProxy& Light = DirectLights[LightIndex];
+            GpuDirectLight& Record = PreparedLights[LightIndex];
+            Record = {};
+            Record.Direction[0] = Light.Direction[0];
+            Record.Direction[1] = Light.Direction[1];
+            Record.Direction[2] = Light.Direction[2];
+            Record.Direction[3] = Light.bAtmosphere ? 1.0F : 0.0F;
+            Record.Color[0] = Light.Color[0];
+            Record.Color[1] = Light.Color[1];
+            Record.Color[2] = Light.Color[2];
+            Record.Color[3] = Light.Intensity;
 
-        const Vec3 Direction = GLMAdapter::Normalize(RawDirection);
-        const Vec3 Up = std::abs(Direction.y) > 0.99F ? Vec3(0.0F, 0.0F, 1.0F) : Vec3(0.0F, 1.0F, 0.0F);
-        const Vec3 CameraPosition = View.GetPosition();
-        const Mat4 ViewMatrix = GLMAdapter::LookAtRH(CameraPosition - Direction * 80.0F, CameraPosition, Up);
-        std::memcpy(LightView, GLMAdapter::ValuePtr(ViewMatrix), sizeof(LightView));
+            const Vec3 RawDirection(Light.Direction[0], Light.Direction[1], Light.Direction[2]);
+            if (!Light.bCastShadow || Light.Intensity <= 0.0F || GLMAdapter::Length(RawDirection) < 0.0001F ||
+                CasterSlot >= DirectionalShadowCapacity)
+            {
+                continue;
+            }
 
-        std::vector<ViewBox> Boxes;
-        if (!CollectBoxes(Boxes, Batches, Casters, Assets, ViewMatrix))
-        {
-            return false;
-        }
-        CasterBounds.reserve(Boxes.size());
-        for (const ViewBox& Box : Boxes)
-        {
-            CasterBound Bound;
-            Bound.Batch = Box.Batch;
-            std::memcpy(Bound.World, Box.Caster->World, sizeof(Bound.World));
-            std::memcpy(Bound.NormalMatrix, Box.Caster->NormalMatrix, sizeof(Bound.NormalMatrix));
-            Bound.MinX = Box.Min.x;
-            Bound.MinY = Box.Min.y;
-            Bound.MaxX = Box.Max.x;
-            Bound.MaxY = Box.Max.y;
-            Bound.bTwoSided = Box.Batch->bTwoSided;
-            CasterBounds.push_back(Bound);
-        }
+            Record.Shadow[0] = 1.0F;
+            Record.Shadow[1] = static_cast<float>(CasterSlot * ClipLevelCount);
+            DirectionalSet Set;
+            Set.LightIndex = static_cast<uint32>(LightIndex);
+            const Vec3 Direction = GLMAdapter::Normalize(RawDirection);
+            const Vec3 Up = std::abs(Direction.y) > 0.99F ? Vec3(0.0F, 0.0F, 1.0F) : Vec3(0.0F, 1.0F, 0.0F);
+            const Vec3 CameraPosition = View.GetPosition();
+            const Mat4 ViewMatrix = GLMAdapter::LookAtRH(CameraPosition - Direction * 80.0F, CameraPosition, Up);
+            std::memcpy(Set.LightView, GLMAdapter::ValuePtr(ViewMatrix), sizeof(Set.LightView));
 
-        const Vec3 CameraView = Vec3(ViewMatrix * Vec4(CameraPosition, 1.0F));
-        for (uint32 LevelIndex = 0; LevelIndex < ClipLevelCount; ++LevelIndex)
-        {
-            ClipLevel& Level = Levels[LevelIndex];
-            const float Size = LevelWorldSize[LevelIndex];
-            const float PageWorld = Size / static_cast<float>(PagesPerAxis);
-            const float CenterX = std::floor(CameraView.x / PageWorld) * PageWorld;
-            const float CenterY = std::floor(CameraView.y / PageWorld) * PageWorld;
-            Level.Size = Size;
-            Level.MinX = CenterX - Size * 0.5F;
-            Level.MinY = CenterY - Size * 0.5F;
-
-            bool bDepth = false;
-            float DepthMin = 0.0F;
-            float DepthMax = 0.0F;
-            bool Marked[PagesPerAxis][PagesPerAxis] = {};
+            std::vector<ViewBox> Boxes;
+            if (!CollectBoxes(Boxes, Batches, Casters, Assets, ViewMatrix))
+            {
+                return false;
+            }
+            Set.Bounds.reserve(Boxes.size());
             for (const ViewBox& Box : Boxes)
             {
-                const float OverMinX = std::max(Box.Min.x, Level.MinX);
-                const float OverMaxX = std::min(Box.Max.x, Level.MinX + Size);
-                const float OverMinY = std::max(Box.Min.y, Level.MinY);
-                const float OverMaxY = std::min(Box.Max.y, Level.MinY + Size);
-                if (OverMinX >= OverMaxX || OverMinY >= OverMaxY)
-                {
-                    continue;
-                }
-
-                if (!bDepth)
-                {
-                    DepthMin = Box.Min.z;
-                    DepthMax = Box.Max.z;
-                    bDepth = true;
-                }
-                else
-                {
-                    DepthMin = std::min(DepthMin, Box.Min.z);
-                    DepthMax = std::max(DepthMax, Box.Max.z);
-                }
-
-                const auto PageOf = [&](float X, float Y, int32& OutX, int32& OutY)
-                {
-                    const float NdcX = ((X - Level.MinX) / Size) * 2.0F - 1.0F;
-                    const float NdcY = ((Y - Level.MinY) / Size) * 2.0F - 1.0F;
-                    const float UvX = NdcX * 0.5F + 0.5F;
-                    const float UvY = -NdcY * 0.5F + 0.5F;
-                    OutX = static_cast<int32>(std::floor(UvX * static_cast<float>(PagesPerAxis)));
-                    OutY = static_cast<int32>(std::floor(UvY * static_cast<float>(PagesPerAxis)));
-                };
-                int32 X0 = 0;
-                int32 Y0 = 0;
-                int32 X1 = 0;
-                int32 Y1 = 0;
-                PageOf(OverMinX, OverMaxY, X0, Y0);
-                PageOf(std::nextafter(OverMaxX, OverMinX), std::nextafter(OverMinY, OverMaxY), X1, Y1);
-                const int32 PageMinX = std::clamp(std::min(X0, X1), 0, static_cast<int32>(PagesPerAxis - 1));
-                const int32 PageMaxX = std::clamp(std::max(X0, X1), 0, static_cast<int32>(PagesPerAxis - 1));
-                const int32 PageMinY = std::clamp(std::min(Y0, Y1), 0, static_cast<int32>(PagesPerAxis - 1));
-                const int32 PageMaxY = std::clamp(std::max(Y0, Y1), 0, static_cast<int32>(PagesPerAxis - 1));
-                for (int32 PageY = PageMinY; PageY <= PageMaxY; ++PageY)
-                {
-                    for (int32 PageX = PageMinX; PageX <= PageMaxX; ++PageX)
-                    {
-                        Marked[PageX][PageY] = true;
-                    }
-                }
+                CasterBound Bound;
+                Bound.Batch = Box.Batch;
+                std::memcpy(Bound.World, Box.Caster->World, sizeof(Bound.World));
+                std::memcpy(Bound.NormalMatrix, Box.Caster->NormalMatrix, sizeof(Bound.NormalMatrix));
+                Bound.MinX = Box.Min.x;
+                Bound.MinY = Box.Min.y;
+                Bound.MaxX = Box.Max.x;
+                Bound.MaxY = Box.Max.y;
+                Bound.bTwoSided = Box.Batch->bTwoSided;
+                Set.Bounds.push_back(Bound);
             }
 
-            Level.Near = bDepth ? std::max(0.05F, -DepthMax - 1.0F) : 0.05F;
-            Level.Far = bDepth ? -DepthMin + 1.0F : 100.0F;
-            if (Level.Far <= Level.Near)
+            const Vec3 CameraView = Vec3(ViewMatrix * Vec4(CameraPosition, 1.0F));
+            for (uint32 Cascade = 0; Cascade < ClipLevelCount; ++Cascade)
             {
-                Level.Far = Level.Near + 1.0F;
-            }
+                ClipLevel& Level = Set.Levels[Cascade];
+                const uint32 LevelIndex = CasterSlot * ClipLevelCount + Cascade;
+                const float Size = LevelWorldSize[Cascade];
+                const float PageWorld = Size / static_cast<float>(PagesPerAxis);
+                const float CenterX = std::floor(CameraView.x / PageWorld) * PageWorld;
+                const float CenterY = std::floor(CameraView.y / PageWorld) * PageWorld;
+                Level.Size = Size;
+                Level.MinX = CenterX - Size * 0.5F;
+                Level.MinY = CenterY - Size * 0.5F;
 
-            const Mat4 Clip = GLMAdapter::OrthoRH_ZO(
-                Level.MinX,
-                Level.MinX + Size,
-                Level.MinY,
-                Level.MinY + Size,
-                Level.Near,
-                Level.Far) * ViewMatrix;
-            std::memcpy(Level.Clip, GLMAdapter::ValuePtr(Clip), sizeof(Level.Clip));
-            StoreRows(Clip, Binding.LevelRow[LevelIndex]);
-            Level.bActive = true;
-
-            for (uint32 PageY = 0; PageY < PagesPerAxis; ++PageY)
-            {
-                for (uint32 PageX = 0; PageX < PagesPerAxis; ++PageX)
+                bool bDepth = false;
+                float DepthMin = 0.0F;
+                float DepthMax = 0.0F;
+                bool Marked[PagesPerAxis][PagesPerAxis] = {};
+                for (const ViewBox& Box : Boxes)
                 {
-                    if (!Marked[PageX][PageY] || Physical >= PhysicalPageCount)
+                    const float OverMinX = std::max(Box.Min.x, Level.MinX);
+                    const float OverMaxX = std::min(Box.Max.x, Level.MinX + Size);
+                    const float OverMinY = std::max(Box.Min.y, Level.MinY);
+                    const float OverMaxY = std::min(Box.Max.y, Level.MinY + Size);
+                    if (OverMinX >= OverMaxX || OverMinY >= OverMaxY)
                     {
                         continue;
                     }
 
-                    VirtualPage Page;
-                    Page.Level = LevelIndex;
-                    Page.X = PageX;
-                    Page.Y = PageY;
-                    Page.Physical = Physical;
-                    Page.MinX = Level.MinX + static_cast<float>(PageX) * PageWorld;
-                    Page.MaxX = Page.MinX + PageWorld;
-                    Page.MaxY = Level.MinY + Size - static_cast<float>(PageY) * PageWorld;
-                    Page.MinY = Page.MaxY - PageWorld;
-                    Pages.push_back(Page);
+                    if (!bDepth)
+                    {
+                        DepthMin = Box.Min.z;
+                        DepthMax = Box.Max.z;
+                        bDepth = true;
+                    }
+                    else
+                    {
+                        DepthMin = std::min(DepthMin, Box.Min.z);
+                        DepthMax = std::max(DepthMax, Box.Max.z);
+                    }
 
-                    const uint32 PhysX = Physical % PhysicalPagesX;
-                    const uint32 PhysY = Physical / PhysicalPagesX;
-                    const uint32 Pixel = ((LevelIndex * PagesPerAxis + PageY) * PageTableWidth + PageX) * 4;
-                    PagePixels[Pixel] = static_cast<uint8>(PhysX);
-                    PagePixels[Pixel + 1] = static_cast<uint8>(PhysY);
-                    PagePixels[Pixel + 2] = 255;
-                    PagePixels[Pixel + 3] = 255;
-                    ++Physical;
+                    const auto PageOf = [&](float X, float Y, int32& OutX, int32& OutY)
+                    {
+                        const float NdcX = ((X - Level.MinX) / Size) * 2.0F - 1.0F;
+                        const float NdcY = ((Y - Level.MinY) / Size) * 2.0F - 1.0F;
+                        const float UvX = NdcX * 0.5F + 0.5F;
+                        const float UvY = -NdcY * 0.5F + 0.5F;
+                        OutX = static_cast<int32>(std::floor(UvX * static_cast<float>(PagesPerAxis)));
+                        OutY = static_cast<int32>(std::floor(UvY * static_cast<float>(PagesPerAxis)));
+                    };
+                    int32 X0 = 0;
+                    int32 Y0 = 0;
+                    int32 X1 = 0;
+                    int32 Y1 = 0;
+                    PageOf(OverMinX, OverMaxY, X0, Y0);
+                    PageOf(std::nextafter(OverMaxX, OverMinX), std::nextafter(OverMinY, OverMaxY), X1, Y1);
+                    const int32 PageMinX = std::clamp(std::min(X0, X1), 0, static_cast<int32>(PagesPerAxis - 1));
+                    const int32 PageMaxX = std::clamp(std::max(X0, X1), 0, static_cast<int32>(PagesPerAxis - 1));
+                    const int32 PageMinY = std::clamp(std::min(Y0, Y1), 0, static_cast<int32>(PagesPerAxis - 1));
+                    const int32 PageMaxY = std::clamp(std::max(Y0, Y1), 0, static_cast<int32>(PagesPerAxis - 1));
+                    for (int32 PageY = PageMinY; PageY <= PageMaxY; ++PageY)
+                    {
+                        for (int32 PageX = PageMinX; PageX <= PageMaxX; ++PageX)
+                        {
+                            Marked[PageX][PageY] = true;
+                        }
+                    }
+                }
+
+                Level.Near = bDepth ? std::max(0.05F, -DepthMax - 1.0F) : 0.05F;
+                Level.Far = bDepth ? -DepthMin + 1.0F : 100.0F;
+                if (Level.Far <= Level.Near)
+                {
+                    Level.Far = Level.Near + 1.0F;
+                }
+
+                const Mat4 Clip = GLMAdapter::OrthoRH_ZO(
+                    Level.MinX,
+                    Level.MinX + Size,
+                    Level.MinY,
+                    Level.MinY + Size,
+                    Level.Near,
+                    Level.Far) * ViewMatrix;
+                std::memcpy(Level.Clip, GLMAdapter::ValuePtr(Clip), sizeof(Level.Clip));
+                StoreRows(Clip, &Record.Clip[Cascade * 4]);
+                Level.bActive = true;
+
+                for (uint32 PageY = 0; PageY < PagesPerAxis; ++PageY)
+                {
+                    for (uint32 PageX = 0; PageX < PagesPerAxis; ++PageX)
+                    {
+                        if (!Marked[PageX][PageY])
+                        {
+                            continue;
+                        }
+                        if (Physical >= DirectionalPageLimit)
+                        {
+                            ++DroppedDirectional[LightIndex];
+                            continue;
+                        }
+
+                        VirtualPage Page;
+                        Page.Level = LevelIndex;
+                        Page.X = PageX;
+                        Page.Y = PageY;
+                        Page.Physical = Physical;
+                        Page.MinX = Level.MinX + static_cast<float>(PageX) * PageWorld;
+                        Page.MaxX = Page.MinX + PageWorld;
+                        Page.MaxY = Level.MinY + Size - static_cast<float>(PageY) * PageWorld;
+                        Page.MinY = Page.MaxY - PageWorld;
+                        Pages.push_back(Page);
+
+                        const uint32 PhysX = Physical % PhysicalPagesX;
+                        const uint32 PhysY = Physical / PhysicalPagesX;
+                        const uint32 Pixel = ((LevelIndex * PagesPerAxis + PageY) * PageTableWidth + PageX) * 4;
+                        PagePixels[Pixel] = static_cast<uint8>(PhysX);
+                        PagePixels[Pixel + 1] = static_cast<uint8>(PhysY);
+                        PagePixels[Pixel + 2] = 255;
+                        PagePixels[Pixel + 3] = 255;
+                        ++Physical;
+                    }
                 }
             }
-        }
+            DirectionalSets.push_back(std::move(Set));
+            ++CasterSlot;
         }
 
         if (!CollectWorldCasters(WorldCasters, Batches, Casters, Assets))
         {
             return false;
         }
-        const auto MarkPerspectiveFace = [&](const Mat4& ViewMatrix, const Mat4& FaceClip, const Vec3& Eye, float FarPlane, float TanHalf, uint32 LevelIndex)
+        uint32 DroppedPoints[PointShadowCapacity] = {};
+        uint32 DroppedAreas[AreaShadowCapacity] = {};
+        const auto MarkPerspectiveFace = [&](const Mat4& ViewMatrix, const Mat4& FaceClip, const Vec3& Eye, float FarPlane, float TanHalf, uint32 LevelIndex, uint32& Dropped)
         {
             bool Marked[PagesPerAxis][PagesPerAxis] = {};
             for (const WorldCaster& Caster : WorldCasters)
@@ -750,8 +891,13 @@ namespace ShadowEngine
             {
                 for (uint32 PageX = 0; PageX < PagesPerAxis; ++PageX)
                 {
-                    if (!Marked[PageX][PageY] || Physical >= PhysicalPageCount)
+                    if (!Marked[PageX][PageY])
                     {
+                        continue;
+                    }
+                    if (Physical >= MaxPhysicalPages)
+                    {
+                        ++Dropped;
                         continue;
                     }
 
@@ -784,7 +930,7 @@ namespace ShadowEngine
         for (size_t LightIndex = 0; LightIndex < PointCount; ++LightIndex)
         {
             const PointLightRenderProxy& Point = PointLights[LightIndex];
-            if (Point.Intensity <= 0.0F || Point.Radius <= PointShadowNear)
+            if (!Point.bCastShadow || Point.Intensity <= 0.0F || Point.Radius <= PointShadowNear)
             {
                 continue;
             }
@@ -796,8 +942,8 @@ namespace ShadowEngine
             for (uint32 Face = 0; Face < PointFaceCount; ++Face)
             {
                 const Mat4 ViewMatrix = GLMAdapter::LookAtRH(Eye, Eye + FaceForward[Face], FaceUp[Face]);
-                const uint32 LevelIndex = ClipLevelCount + static_cast<uint32>(LightIndex) * PointFaceCount + Face;
-                MarkPerspectiveFace(ViewMatrix, Projection * ViewMatrix, Eye, FarPlane, 1.0F, LevelIndex);
+                const uint32 LevelIndex = DirectionalLevelCount + static_cast<uint32>(LightIndex) * PointFaceCount + Face;
+                MarkPerspectiveFace(ViewMatrix, Projection * ViewMatrix, Eye, FarPlane, 1.0F, LevelIndex, DroppedPoints[LightIndex]);
             }
         }
 
@@ -805,7 +951,7 @@ namespace ShadowEngine
         for (size_t LightIndex = 0; LightIndex < AreaCount; ++LightIndex)
         {
             const AreaLightRenderProxy& Area = AreaLights[LightIndex];
-            if (Area.Intensity <= 0.0F || Area.Radius <= PointShadowNear)
+            if (!Area.bCastShadow || Area.Intensity <= 0.0F || Area.Radius <= PointShadowNear)
             {
                 continue;
             }
@@ -823,7 +969,124 @@ namespace ShadowEngine
                 Eye,
                 FarPlane,
                 AreaShadowTanHalf,
-                AreaShadowBase + static_cast<uint32>(LightIndex));
+                AreaLevelBase + static_cast<uint32>(LightIndex),
+                DroppedAreas[LightIndex]);
+        }
+
+        if (!EnsureAtlas(static_cast<uint32>(Pages.size()), ErrorMessage))
+        {
+            return false;
+        }
+        Binding.VirtualInfo[2] = static_cast<float>(PhysicalPagesX);
+        Binding.VirtualInfo[3] = static_cast<float>(PhysicalPagesY);
+
+        std::string Warning;
+        if (!SkippedDirectional.empty())
+        {
+            Warning += std::format(
+                "View contains {} directional shadow lights and keeps the first {}\n",
+                CasterCount + SkippedDirectional.size(),
+                DirectionalShadowCapacity);
+            for (const uint32 ConfigIndex : SkippedDirectional)
+            {
+                const GpuDirectLight& Light = PreparedLights[ConfigIndex];
+                Warning += std::format(
+                    "Directional light {} direction ({:.3f}, {:.3f}, {:.3f}) is outside the shadow capacity and is not shown\n",
+                    DirectLights[ConfigIndex].Index,
+                    Light.Direction[0],
+                    Light.Direction[1],
+                    Light.Direction[2]);
+            }
+        }
+        for (uint32 Slot = 0; Slot < DirectionalSets.size(); ++Slot)
+        {
+            const uint32 ConfigIndex = DirectionalSets[Slot].LightIndex;
+            const uint32 Dropped = DroppedDirectional[ConfigIndex];
+            if (Dropped == 0)
+            {
+                continue;
+            }
+
+            uint32 Kept = 0;
+            for (const VirtualPage& Page : Pages)
+            {
+                if (Page.Level < DirectionalLevelCount && Page.Level / ClipLevelCount == Slot)
+                {
+                    ++Kept;
+                }
+            }
+            const GpuDirectLight& Light = PreparedLights[ConfigIndex];
+            Warning += std::format(
+                "Directional light {} direction ({:.3f}, {:.3f}, {:.3f}) kept {} of {} shadow pages and is {}\n",
+                DirectLights[ConfigIndex].Index,
+                Light.Direction[0],
+                Light.Direction[1],
+                Light.Direction[2],
+                Kept,
+                Kept + Dropped,
+                Kept == 0 ? "not shown" : "not fully shown");
+        }
+        for (uint32 Index = 0; Index < PointShadowCapacity; ++Index)
+        {
+            if (DroppedPoints[Index] == 0)
+            {
+                continue;
+            }
+
+            uint32 Kept = 0;
+            const uint32 LevelBase = DirectionalLevelCount + Index * PointFaceCount;
+            for (const VirtualPage& Page : Pages)
+            {
+                if (Page.Level >= LevelBase && Page.Level < LevelBase + PointFaceCount)
+                {
+                    ++Kept;
+                }
+            }
+            const PointLightRenderProxy& Point = ActivePoints[Index];
+            Warning += std::format(
+                "Point light {} position ({:.3f}, {:.3f}, {:.3f}) kept {} of {} shadow pages and is {}\n",
+                Point.Index,
+                Point.Position[0],
+                Point.Position[1],
+                Point.Position[2],
+                Kept,
+                Kept + DroppedPoints[Index],
+                Kept == 0 ? "not shown" : "not fully shown");
+        }
+        for (uint32 Index = 0; Index < AreaShadowCapacity; ++Index)
+        {
+            if (DroppedAreas[Index] == 0)
+            {
+                continue;
+            }
+
+            uint32 Kept = 0;
+            const uint32 Level = AreaLevelBase + Index;
+            for (const VirtualPage& Page : Pages)
+            {
+                if (Page.Level == Level)
+                {
+                    ++Kept;
+                }
+            }
+            const AreaLightRenderProxy& Area = ActiveAreas[Index];
+            Warning += std::format(
+                "Area light {} position ({:.3f}, {:.3f}, {:.3f}) kept {} of {} shadow pages and is {}\n",
+                Area.Index,
+                Area.Position[0],
+                Area.Position[1],
+                Area.Position[2],
+                Kept,
+                Kept + DroppedAreas[Index],
+                Kept == 0 ? "not shown" : "not fully shown");
+        }
+        if (Warning != ShadowPageWarning)
+        {
+            ShadowPageWarning = std::move(Warning);
+            if (!ShadowPageWarning.empty())
+            {
+                Log::Warning("{}", ShadowPageWarning);
+            }
         }
 
         if (!Pages.empty())
@@ -859,24 +1122,27 @@ namespace ShadowEngine
         if (bDirectActive && Atlas != nullptr && DirectionalPipeline != nullptr && DirectionalTwoSidedPipeline != nullptr)
         {
             AddClear(Draws, *Atlas, *DirectionalPipeline);
-            const Mat4 ViewMatrix = GLMAdapter::MakeMat4(LightView);
             for (const VirtualPage& Page : Pages)
             {
                 float ViewProjection[16];
                 const float OriginX = static_cast<float>((Page.Physical % PhysicalPagesX) * PageSize);
                 const float OriginY = static_cast<float>((Page.Physical / PhysicalPagesX) * PageSize);
                 bool bFirst = true;
-                if (Page.Level < ClipLevelCount)
+                if (Page.Level < DirectionalLevelCount)
                 {
+                    const uint32 SetIndex = Page.Level / ClipLevelCount;
+                    const uint32 Cascade = Page.Level % ClipLevelCount;
+                    const DirectionalSet& Set = DirectionalSets[SetIndex];
+                    const Mat4 ViewMatrix = GLMAdapter::MakeMat4(Set.LightView);
                     const Mat4 Clip = GLMAdapter::OrthoRH_ZO(
                         Page.MinX,
                         Page.MaxX,
                         Page.MinY,
                         Page.MaxY,
-                        Levels[Page.Level].Near,
-                        Levels[Page.Level].Far) * ViewMatrix;
+                        Set.Levels[Cascade].Near,
+                        Set.Levels[Cascade].Far) * ViewMatrix;
                     std::memcpy(ViewProjection, GLMAdapter::ValuePtr(Clip), sizeof(ViewProjection));
-                    for (const CasterBound& Bound : CasterBounds)
+                    for (const CasterBound& Bound : Set.Bounds)
                     {
                         if (Bound.Batch == nullptr || Bound.MaxX < Page.MinX || Bound.MinX > Page.MaxX || Bound.MaxY < Page.MinY ||
                             Bound.MinY > Page.MaxY)
@@ -920,10 +1186,10 @@ namespace ShadowEngine
                 float FarPlane = PointShadowNear + 0.1F;
                 float TanHalf = 1.0F;
                 Mat4 FaceView(1.0F);
-                if (Page.Level < AreaShadowBase)
+                if (Page.Level < AreaLevelBase)
                 {
-                    const uint32 PointSlot = (Page.Level - ClipLevelCount) / PointFaceCount;
-                    const uint32 Face = (Page.Level - ClipLevelCount) % PointFaceCount;
+                    const uint32 PointSlot = (Page.Level - DirectionalLevelCount) / PointFaceCount;
+                    const uint32 Face = (Page.Level - DirectionalLevelCount) % PointFaceCount;
                     const PointLightRenderProxy& Point = ActivePoints[PointSlot];
                     Eye = Vec3(Point.Position[0], Point.Position[1], Point.Position[2]);
                     FarPlane = std::max(Point.Radius, PointShadowNear + 0.1F);
@@ -931,7 +1197,7 @@ namespace ShadowEngine
                 }
                 else
                 {
-                    const AreaLightRenderProxy& Area = ActiveAreas[Page.Level - AreaShadowBase];
+                    const AreaLightRenderProxy& Area = ActiveAreas[Page.Level - AreaLevelBase];
                     Eye = Vec3(Area.Position[0], Area.Position[1], Area.Position[2]);
                     FarPlane = AreaShadowFar(Area);
                     TanHalf = AreaShadowTanHalf;

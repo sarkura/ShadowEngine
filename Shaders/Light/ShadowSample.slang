@@ -6,7 +6,6 @@
 #include "../Common/ForwardShadow.slang"
 cbuffer ShadowSampleConstants
 {
-    ForwardDirectLight Direct;
     ForwardShadow Shadow;
     ForwardShadowIndices ShadowIndices;
 };
@@ -102,36 +101,50 @@ bool EvaluateClipLevel(
     return true;
 }
 
-float VirtualDirectVisibility(float3 WorldPosition, float3 Normal)
+float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, float3 Normal)
 {
-    const float3 UnitNormal = normalize(Normal);
-    const float3 ToLight = normalize(-Direct.Direction.xyz);
-    const float3 SamplePosition = WorldPosition + (UnitNormal + ToLight) * Shadow.Settings.y;
-    const Texture2D Atlas = LoadResourceDescriptor<Texture2D>(ShadowIndices.DirectMap);
-    const Texture2D Pages = LoadResourceDescriptor<Texture2D>(ShadowIndices.PageTable);
-    const SamplerState PointSampler = LoadSamplerDescriptor<SamplerState>(ShadowIndices.PageSampler);
-    const float Slope = 1.0 - saturate(dot(UnitNormal, ToLight));
-    const float Bias = 0.0004 + Slope * 0.002;
-    float Visibility = 1.0;
-    if (EvaluateClipLevel(Shadow.Level0Row0, Shadow.Level0Row1, Shadow.Level0Row2, Shadow.Level0Row3, 0.0, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility) ||
-        EvaluateClipLevel(Shadow.Level1Row0, Shadow.Level1Row1, Shadow.Level1Row2, Shadow.Level1Row3, 1.0, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility) ||
-        EvaluateClipLevel(Shadow.Level2Row0, Shadow.Level2Row1, Shadow.Level2Row2, Shadow.Level2Row3, 2.0, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility) ||
-        EvaluateClipLevel(Shadow.Level3Row0, Shadow.Level3Row1, Shadow.Level3Row2, Shadow.Level3Row3, 3.0, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility))
+    if (Light.Shadow.x <= 0.0)
     {
-        return Visibility;
+        return 1.0;
     }
-    return 1.0;
-}
 
-float DirectShadowVisibility(float3 WorldPosition, float3 Normal)
-{
     if (ShadowIndices.DirectMap == 0xffffffff || ShadowIndices.PageTable == 0xffffffff ||
         ShadowIndices.PageSampler == 0xffffffff)
     {
         return 1.0;
     }
 
-    return VirtualDirectVisibility(WorldPosition, Normal);
+    const float3 UnitNormal = normalize(Normal);
+    const float3 ToLight = normalize(-Light.Direction.xyz);
+    const float3 SamplePosition = WorldPosition + (UnitNormal + ToLight) * Shadow.Settings.y;
+    const Texture2D Atlas = LoadResourceDescriptor<Texture2D>(ShadowIndices.DirectMap);
+    const Texture2D Pages = LoadResourceDescriptor<Texture2D>(ShadowIndices.PageTable);
+    const SamplerState PointSampler = LoadSamplerDescriptor<SamplerState>(ShadowIndices.PageSampler);
+    const float Slope = 1.0 - saturate(dot(UnitNormal, ToLight));
+    const float Bias = 0.0004 + Slope * 0.002;
+    const uint Base = (uint)Light.Shadow.y;
+    float Visibility = 1.0;
+    [unroll]
+    for (uint Level = 0; Level < 4; ++Level)
+    {
+        const uint Row = Level * 4;
+        if (EvaluateClipLevel(
+                Light.Clip[Row],
+                Light.Clip[Row + 1],
+                Light.Clip[Row + 2],
+                Light.Clip[Row + 3],
+                float(Base + Level),
+                SamplePosition,
+                Bias,
+                Atlas,
+                Pages,
+                PointSampler,
+                Visibility))
+        {
+            return Visibility;
+        }
+    }
+    return 1.0;
 }
 
 void PointFaceAxes(int Face, out float3 Forward, out float3 Up)
@@ -236,7 +249,7 @@ float PointShadowVisibility(int LightIndex, float3 WorldPosition, float3 LightPo
     float4 Row2;
     float4 Row3;
     PointFaceRows(LightPosition, FarPlane, Face, Row0, Row1, Row2, Row3);
-    const float Level = 4.0 + float(LightIndex) * 6.0 + float(Face);
+    const float Level = Shadow.Settings.z + float(LightIndex) * 6.0 + float(Face);
     const float Slope = 1.0 - saturate(dot(UnitNormal, ToLight));
     const float Bias = 0.0004 + Slope * 0.002;
     const Texture2D Atlas = LoadResourceDescriptor<Texture2D>(ShadowIndices.DirectMap);
@@ -273,7 +286,7 @@ float AreaShadowVisibility(
     float4 Row2;
     float4 Row3;
     PerspectiveFaceRows(LightPosition, FarPlane, Forward, Up, tan(radians(60.0)), Row0, Row1, Row2, Row3);
-    const float Level = 28.0 + float(LightIndex);
+    const float Level = Shadow.Settings.z + 24.0 + float(LightIndex);
     const float Slope = 1.0 - saturate(dot(UnitNormal, ToLight));
     const float Bias = 0.0004 + Slope * 0.002;
     const Texture2D Atlas = LoadResourceDescriptor<Texture2D>(ShadowIndices.DirectMap);

@@ -44,7 +44,6 @@ namespace ShadowEngine
         UIManager::LightState CopyLight(const LightSetting& Setting)
         {
             UIManager::LightState State;
-            State.bDirectionalShadow = Setting.bDirectionalShadow;
             State.ShadowNormalBias = Setting.ShadowNormalBias;
             State.bImageBasedLighting = Setting.bImageBasedLighting;
             State.bSkyBackground = Setting.bSkyBackground;

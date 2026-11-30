@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <format>
 #include <limits>
 #include <span>
 #include <string>
@@ -190,11 +191,25 @@ namespace ShadowEngine
             return;
         }
 
-        static size_t LoggedCount = 0;
-        if (LoggedCount != Out.size())
+        std::string Dropped;
+        for (size_t Index = Limit; Index < Out.size(); ++Index)
         {
-            Log::Warning("View contains {} point lights and keeps the first {}", Out.size(), Limit);
-            LoggedCount = Out.size();
+            if (!Dropped.empty())
+            {
+                Dropped += ", ";
+            }
+            Dropped += std::to_string(Out[Index].Index);
+        }
+        const std::string Message = std::format(
+            "View contains {} point lights and keeps the first {}. Dropped {}",
+            Out.size(),
+            Limit,
+            Dropped);
+        static std::string LoggedPointLights;
+        if (LoggedPointLights != Message)
+        {
+            Log::Warning("{}", Message);
+            LoggedPointLights = Message;
         }
         Out.resize(Limit);
     }
@@ -223,11 +238,25 @@ namespace ShadowEngine
             return;
         }
 
-        static size_t LoggedCount = 0;
-        if (LoggedCount != Out.size())
+        std::string Dropped;
+        for (size_t Index = Limit; Index < Out.size(); ++Index)
         {
-            Log::Warning("View contains {} area lights and keeps the first {}", Out.size(), Limit);
-            LoggedCount = Out.size();
+            if (!Dropped.empty())
+            {
+                Dropped += ", ";
+            }
+            Dropped += std::to_string(Out[Index].Index);
+        }
+        const std::string Message = std::format(
+            "View contains {} area lights and keeps the first {}. Dropped {}",
+            Out.size(),
+            Limit,
+            Dropped);
+        static std::string LoggedAreaLights;
+        if (LoggedAreaLights != Message)
+        {
+            Log::Warning("{}", Message);
+            LoggedAreaLights = Message;
         }
         Out.resize(Limit);
     }
@@ -252,7 +281,32 @@ namespace ShadowEngine
             return false;
         }
 
+        bDirectLightGpuReady = false;
         if (!PrepareFrame())
+        {
+            return false;
+        }
+
+        if (!bDirectLightGpuReady)
+        {
+            DirectLightGpu.resize(SceneProxy.DirectLights.size());
+            for (size_t Index = 0; Index < SceneProxy.DirectLights.size(); ++Index)
+            {
+                const DirectLightRenderProxy& Light = SceneProxy.DirectLights[Index];
+                GpuDirectLight& Record = DirectLightGpu[Index];
+                Record = {};
+                Record.Direction[0] = Light.Direction[0];
+                Record.Direction[1] = Light.Direction[1];
+                Record.Direction[2] = Light.Direction[2];
+                Record.Direction[3] = Light.bAtmosphere ? 1.0F : 0.0F;
+                Record.Color[0] = Light.Color[0];
+                Record.Color[1] = Light.Color[1];
+                Record.Color[2] = Light.Color[2];
+                Record.Color[3] = Light.Intensity;
+            }
+        }
+
+        if (!UploadDirectLights())
         {
             return false;
         }
@@ -286,6 +340,55 @@ namespace ShadowEngine
         return true;
     }
 
+    bool Renderer::UploadDirectLights()
+    {
+        static_assert(sizeof(GpuDirectLight) == 304);
+        const uint32 Count = static_cast<uint32>(DirectLightGpu.size());
+        const uint32 Elements = std::max(Count, 1u);
+        constexpr uint32 Stride = sizeof(GpuDirectLight);
+        std::string Error;
+        if (DirectLightBuffer == nullptr || DirectLightCapacity < Elements)
+        {
+            std::unique_ptr<RHIBuffer> Next = Device->CreateStructuredBuffer(Elements, Stride, &Error);
+            if (Next == nullptr)
+            {
+                Log::Error("{}", Error);
+                return false;
+            }
+
+            if (DirectLightBufferIndex == 0xffffffff)
+            {
+                if (!Device->CreateBufferShaderResourceView(*Next, Elements, Stride, DirectLightBufferIndex, &Error))
+                {
+                    Log::Error("{}", Error);
+                    return false;
+                }
+            }
+            else if (!Device->UpdateBufferShaderResourceView(*Next, Elements, Stride, DirectLightBufferIndex, &Error))
+            {
+                Log::Error("{}", Error);
+                return false;
+            }
+
+            DirectLightBuffer = std::move(Next);
+            DirectLightCapacity = Elements;
+        }
+
+        GpuDirectLight Empty{};
+        const uint8* Data = DirectLightGpu.empty()
+            ? reinterpret_cast<const uint8*>(&Empty)
+            : reinterpret_cast<const uint8*>(DirectLightGpu.data());
+        const uint32 Bytes = (DirectLightGpu.empty() ? 1u : Count) * Stride;
+        if (!DirectLightBuffer->Update(0, {Data, Bytes}))
+        {
+            Log::Error("Failed to upload directional lights");
+            return false;
+        }
+
+        DirectLightCount = Count;
+        return true;
+    }
+
     bool Renderer::PrepareFrame()
     {
         return true;
@@ -304,7 +407,9 @@ namespace ShadowEngine
         Context.Batches = &MeshBatches;
         Context.TextureDescriptors = &TextureDescriptors;
         Context.Samplers = &GpuSamplers;
-        Context.DirectLight = SceneProxy.bHasDirectLight ? &SceneProxy.DirectLight : nullptr;
+        Context.DirectLights = &SceneProxy.DirectLights;
+        Context.DirectLightBuffer = DirectLightBufferIndex;
+        Context.DirectLightCount = DirectLightCount;
         Context.ClearColor = ClearColor;
         Context.ConstantCapacity = ConstantCapacity;
         Context.ConstantAlignment = ConstantAlignment;
@@ -989,6 +1094,12 @@ namespace ShadowEngine
         TextureDescriptors.clear();
         DepthBuffer.reset();
         ConstantBuffer.reset();
+        DirectLightBuffer.reset();
+        DirectLightBufferIndex = 0xffffffff;
+        DirectLightCapacity = 0;
+        DirectLightCount = 0;
+        DirectLightGpu.clear();
+        bDirectLightGpuReady = false;
         ConstantCapacity = 0;
         SwapChain = nullptr;
         ShaderLibrary = nullptr;

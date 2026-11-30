@@ -22,6 +22,17 @@ namespace ShadowEngine
         float Direction[3] = {0.0F, -1.0F, 0.0F};
         float Color[3] = {1.0F, 1.0F, 1.0F};
         float Intensity = 1.0F;
+        bool bAtmosphere = true;
+        bool bCastShadow = true;
+        int Index = 0;
+    };
+
+    struct GpuDirectLight
+    {
+        float Direction[4] = {};
+        float Color[4] = {};
+        float Shadow[4] = {};
+        float Clip[16][4] = {};
     };
 
     struct PointLightRenderProxy
@@ -30,6 +41,8 @@ namespace ShadowEngine
         float Radius = 8.0F;
         float Color[3] = {1.0F, 1.0F, 1.0F};
         float Intensity = 1.0F;
+        bool bCastShadow = true;
+        int Index = 0;
     };
 
     struct AreaLightRenderProxy
@@ -42,6 +55,8 @@ namespace ShadowEngine
         float Height = 1.0F;
         float Color[3] = {1.0F, 1.0F, 1.0F};
         float Intensity = 1.0F;
+        bool bCastShadow = true;
+        int Index = 0;
     };
 
     struct SkyLightRenderProxy
@@ -53,8 +68,7 @@ namespace ShadowEngine
     struct RenderProxy
     {
         std::vector<MeshRenderProxy> Meshes;
-        DirectLightRenderProxy DirectLight;
-        bool bHasDirectLight = false;
+        std::vector<DirectLightRenderProxy> DirectLights;
         std::vector<PointLightRenderProxy> PointLights;
         std::vector<AreaLightRenderProxy> AreaLights;
         SkyLightRenderProxy SkyLight;

@@ -11,7 +11,6 @@ cbuffer DeferredLightConstants : register(b0)
     float4x4 InverseViewProjection;
     float4 CameraPosition;
     float4 Viewport;
-    ForwardDirectLight Direct;
     ForwardPointLight Point[ForwardPointLightCapacity];
     ForwardAreaLight Area[ForwardAreaLightCapacity];
     ForwardSkyLight Sky;
@@ -26,5 +25,4 @@ cbuffer DeferredLightConstants : register(b0)
     uint Pad0;
     uint Pad1;
     uint Pad2;
-    uint Pad3;
 };

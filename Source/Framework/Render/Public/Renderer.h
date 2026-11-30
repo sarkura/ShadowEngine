@@ -73,6 +73,9 @@ namespace ShadowEngine
             virtual void PopulateContext(RenderPassContext& Context);
             virtual void StoreFrameHistory();
 
+            std::vector<GpuDirectLight> DirectLightGpu;
+            bool bDirectLightGpuReady = false;
+
             bool CollectVisibleItems(const RenderItemFilter& Filter, RenderQueue& Queue);
             void SelectVisiblePointLights(uint32 Limit, std::vector<PointLightRenderProxy>& Out) const;
             void SelectVisibleAreaLights(uint32 Limit, std::vector<AreaLightRenderProxy>& Out) const;
@@ -86,6 +89,10 @@ namespace ShadowEngine
 
             std::unique_ptr<RHICommandList> CommandList;
             std::unique_ptr<RHIBuffer> ConstantBuffer;
+            std::unique_ptr<RHIBuffer> DirectLightBuffer;
+            uint32 DirectLightBufferIndex = 0xffffffff;
+            uint32 DirectLightCapacity = 0;
+            uint32 DirectLightCount = 0;
             std::unique_ptr<RHIPipeline> SkyPipeline;
             std::unique_ptr<RHIBuffer> SkyConstantBuffer;
             uint32 EnvironmentDescriptor = 0;
@@ -113,6 +120,7 @@ namespace ShadowEngine
 
             ViewFrustum FrameFrustum;
 
+            bool UploadDirectLights();
             bool UploadMesh(ShaderManager& Shaders, MeshHandle Mesh, std::string* ErrorMessage);
             bool UploadEnvironment(ShaderManager& Shaders, std::string* ErrorMessage);
             RHITexture* UploadTexture(TextureAssetHandle Texture, std::string* ErrorMessage);

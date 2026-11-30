@@ -617,9 +617,11 @@ namespace
 
 	void CollectLights(UWorld* World, TArray<TSharedPtr<FJsonValue>>& OutLights, TArray<FString>& Warnings)
 	{
-		bool bWroteDirect = false;
 		bool bWroteSky = false;
 		int32 SkippedSpots = 0;
+		int32 DirectIndex = 0;
+		int32 PointIndex = 0;
+		int32 AreaIndex = 0;
 
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
@@ -629,14 +631,6 @@ namespace
 			{
 				if (UDirectionalLightComponent* Directional = Cast<UDirectionalLightComponent>(Component))
 				{
-					if (bWroteDirect)
-					{
-						Warnings.Add(FString::Printf(
-							TEXT("Skipped extra directional light %s; the scene allows one DirectLight."),
-							*ActorLabel(Directional)));
-						continue;
-					}
-
 					const FGLTFVector3 Converted = FGLTFCoreUtilities::ConvertVector(FVector3f(Directional->GetDirection()));
 					FVector Direction(Converted.X, Converted.Y, Converted.Z);
 					if (!Direction.Normalize())
@@ -650,11 +644,14 @@ namespace
 					const FLinearColor Color = Directional->GetLightColor();
 					TSharedRef<FJsonObject> Light = MakeShared<FJsonObject>();
 					Light->SetStringField(TEXT("Type"), TEXT("DirectLight"));
+					Light->SetNumberField(TEXT("Index"), DirectIndex);
+					++DirectIndex;
 					Light->SetArrayField(TEXT("Direction"), Number3(Direction.X, Direction.Y, Direction.Z));
 					Light->SetArrayField(TEXT("Color"), Number3(Color.R, Color.G, Color.B));
 					Light->SetNumberField(TEXT("Intensity"), Round6(Directional->Intensity));
+					Light->SetBoolField(TEXT("Atmosphere"), Directional->bAtmosphereSunLight);
+					Light->SetBoolField(TEXT("CastShadow"), Directional->CastShadows);
 					OutLights.Add(MakeShared<FJsonValueObject>(Light));
-					bWroteDirect = true;
 				}
 				else if (Cast<USkyLightComponent>(Component))
 				{
@@ -705,6 +702,8 @@ namespace
 					const FLinearColor Color = Rect->GetLightColor();
 					TSharedRef<FJsonObject> Light = MakeShared<FJsonObject>();
 					Light->SetStringField(TEXT("Type"), TEXT("AreaLight"));
+					Light->SetNumberField(TEXT("Index"), AreaIndex);
+					++AreaIndex;
 					Light->SetArrayField(TEXT("Position"), Number3(Position.X, Position.Y, Position.Z));
 					Light->SetArrayField(TEXT("Direction"), Number3(Direction.X, Direction.Y, Direction.Z));
 					Light->SetNumberField(TEXT("Width"), Round6(Width));
@@ -712,6 +711,7 @@ namespace
 					Light->SetArrayField(TEXT("Color"), Number3(Color.R, Color.G, Color.B));
 					Light->SetNumberField(TEXT("Intensity"), Round6(FMath::Max(Rect->Intensity, 0.f) * PointIntensityScale));
 					Light->SetNumberField(TEXT("Radius"), Round6(ReadPointRadius(Rect->GetOwner())));
+					Light->SetBoolField(TEXT("CastShadow"), Rect->CastShadows);
 					OutLights.Add(MakeShared<FJsonValueObject>(Light));
 				}
 				else if (UPointLightComponent* Point = Cast<UPointLightComponent>(Component))
@@ -720,10 +720,13 @@ namespace
 					const FLinearColor Color = Point->GetLightColor();
 					TSharedRef<FJsonObject> Light = MakeShared<FJsonObject>();
 					Light->SetStringField(TEXT("Type"), TEXT("PointLight"));
+					Light->SetNumberField(TEXT("Index"), PointIndex);
+					++PointIndex;
 					Light->SetArrayField(TEXT("Position"), Number3(Position.X, Position.Y, Position.Z));
 					Light->SetArrayField(TEXT("Color"), Number3(Color.R, Color.G, Color.B));
 					Light->SetNumberField(TEXT("Intensity"), Round6(FMath::Max(Point->Intensity, 0.f) * PointIntensityScale));
 					Light->SetNumberField(TEXT("Radius"), Round6(ReadPointRadius(Point->GetOwner())));
+					Light->SetBoolField(TEXT("CastShadow"), Point->CastShadows);
 					OutLights.Add(MakeShared<FJsonValueObject>(Light));
 				}
 			}
