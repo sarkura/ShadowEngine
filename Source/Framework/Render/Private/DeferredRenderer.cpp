@@ -3,6 +3,7 @@
 #include "Framework/Asset/Public/AssetManager.h"
 #include "Framework/Asset/Public/TextureAsset.h"
 #include "Framework/Common/Public/Log.h"
+#include "Framework/Config/Public/ConfigManager.h"
 #include "Framework/UI/Public/UIManager.h"
 #include "Framework/RHI/Public/RHIDefinitions.h"
 #include "Framework/RHI/Public/RHIDevice.h"
@@ -167,27 +168,47 @@ namespace ShadowEngine
         std::string Error;
         if (!EnvironmentCubeMap.IsReady())
         {
-            const TextureAsset* Environment = Assets->ResolveTexture(Assets->GetEnvironmentMap());
-            const uint32 SourceWidth = Environment != nullptr && !Environment->GetMips().empty()
-                ? Environment->GetMips().front().Width
-                : 0;
-            const uint32 FaceSize = SourceWidth / 4;
-            if (!EnvironmentCubeMap.Ensure(
+            const GlobalTextureSetting::Setting Sky = ConfigManager::Get().GetGlobalTextureSetting();
+            if (Sky.Source == GlobalTextureSetting::SkySource::Hdr)
+            {
+                const TextureAsset* Environment = Assets->ResolveTexture(Assets->GetEnvironmentMap());
+                const uint32 SourceWidth = Environment != nullptr && !Environment->GetMips().empty()
+                    ? Environment->GetMips().front().Width
+                    : 0;
+                const uint32 FaceSize = SourceWidth / 4;
+                if (!EnvironmentCubeMap.Ensure(
+                        *Device,
+                        *ShaderLibrary,
+                        *CommandList,
+                        EnvironmentDescriptor,
+                        EnvironmentSampler,
+                        FaceSize,
+                        &Error))
+                {
+                    Log::Error("{}", Error);
+                    return false;
+                }
+
+                EnvironmentDescriptor = EnvironmentCubeMap.GetDescriptor();
+                ReleaseUploadedTexture(Assets->GetEnvironmentMap());
+                Log::Info("Environment cube built ({} per face) and the equirectangular source was released", FaceSize);
+            }
+            else if (!EnvironmentCubeMap.EnsureProcedural(
                     *Device,
                     *ShaderLibrary,
                     *CommandList,
-                    EnvironmentDescriptor,
-                    EnvironmentSampler,
-                    FaceSize,
+                    Sky,
+                    SceneProxy.DirectLights,
+                    Clouds.GetBinding(),
                     &Error))
             {
                 Log::Error("{}", Error);
                 return false;
             }
-
-            EnvironmentDescriptor = EnvironmentCubeMap.GetDescriptor();
-            ReleaseUploadedTexture(Assets->GetEnvironmentMap());
-            Log::Info("Environment cube built ({} per face) and the equirectangular source was released", FaceSize);
+            else
+            {
+                EnvironmentDescriptor = EnvironmentCubeMap.GetDescriptor();
+            }
         }
 
         if (!Lighting.Ensure(*Device, *ShaderLibrary, *CommandList, EnvironmentDescriptor, EnvironmentSampler, &Error))
@@ -265,6 +286,7 @@ namespace ShadowEngine
         Context.ImageBasedLight = &Lighting.GetBinding();
         Context.EnvironmentDescriptor = EnvironmentDescriptor;
         Context.EnvironmentSampler = EnvironmentSampler;
+        Context.CloudBinding = Clouds.GetBinding();
         Context.SceneColor = Post.GetSceneColor();
         Context.Post = &Post;
         Context.GBufferA = GBufferA.get();

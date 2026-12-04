@@ -1,0 +1,64 @@
+{
+    "Light": [
+        {
+            "Type": "PointLight",
+            "Index": 0,
+            "Position": [
+                0.916245,
+                5.903862,
+                -1.005454
+            ],
+            "Color": [
+                0.899264,
+                0.050865,
+                1.0
+            ],
+            "Intensity": 10.0,
+            "Radius": 10.0,
+            "CastShadow": true
+        },
+        {
+            "Type": "PointLight",
+            "Index": 1,
+            "Position": [
+                3.0,
+                2.32,
+                -4.0
+            ],
+            "Color": [
+                0.011316,
+                0.77185,
+                1.0
+            ],
+            "Intensity": 0.1,
+            "Radius": 10.0,
+            "CastShadow": true
+        },
+        {
+            "Type": "DirectLight",
+            "Index": 0,
+            "Direction": [
+                0.0,
+                -0.694658,
+                -0.71934
+            ],
+            "Color": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "Intensity": 2.0,
+            "Atmosphere": true,
+            "CastShadow": true
+        },
+        {
+            "Type": "SkyLight",
+            "Color": [
+                0.050876,
+                0.050876,
+                0.050876
+            ],
+            "Intensity": 1.0
+        }
+    ]
+}

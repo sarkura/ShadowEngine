@@ -2,6 +2,7 @@
 
 #include "Framework/Common/Public/NonCopyable.h"
 #include "Framework/Render/Public/Camera.h"
+#include "Framework/Render/Public/CloudBinding.h"
 #include "Framework/Render/Public/ShadowTechnique.h"
 #include "Framework/Render/Public/MeshBatch.h"
 #include "Framework/Render/Public/RenderQueue.h"
@@ -52,6 +53,7 @@ namespace ShadowEngine
         const std::vector<MeshRenderProxy>* ShadowCasters = nullptr;
         uint32 EnvironmentDescriptor = 0;
         uint32 EnvironmentSampler = 0;
+        CloudGpuBinding CloudBinding;
         RHITexture* SceneColor = nullptr;
         RHITexture* GBufferA = nullptr;
         RHITexture* GBufferB = nullptr;

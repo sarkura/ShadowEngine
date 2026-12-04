@@ -50,6 +50,7 @@ namespace ShadowEngine
             [[nodiscard]] static std::unique_ptr<D3D12Texture> CreateCubeTarget(
                 ID3D12Device* Device,
                 uint32 FaceSize,
+                bool bUnorderedAccess,
                 std::string* ErrorMessage = nullptr);
 
             [[nodiscard]] uint32 GetWidth() const override;

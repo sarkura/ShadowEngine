@@ -2,6 +2,7 @@
 
 #include "Framework/Common/Public/NonCopyable.h"
 #include "Framework/Render/Public/Camera.h"
+#include "Framework/Render/Public/CloudField.h"
 #include "Framework/Render/Public/MeshBatch.h"
 #include "Framework/Render/Public/RenderProxy.h"
 #include "Framework/Render/Public/RenderQueue.h"
@@ -97,6 +98,7 @@ namespace ShadowEngine
             std::unique_ptr<RHIBuffer> SkyConstantBuffer;
             uint32 EnvironmentDescriptor = 0;
             uint32 EnvironmentSampler = 0;
+            CloudField Clouds;
             std::unique_ptr<RHITexture> DepthBuffer;
             std::unordered_map<uint32, std::unique_ptr<RHISampler>> GpuSamplers;
             std::unordered_map<uint32, uint32> TextureDescriptors;

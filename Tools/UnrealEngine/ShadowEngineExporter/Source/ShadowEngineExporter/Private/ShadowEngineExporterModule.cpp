@@ -33,7 +33,7 @@ void FShadowEngineExporterModule::RegisterMenus()
 	Section.AddMenuEntry(
 		"ExportShadowEngineEnvironment",
 		LOCTEXT("ExportEnvironmentLabel", "Export Environment"),
-		LOCTEXT("ExportEnvironmentTip", "Write directional, point, area, and sky lights to Config/Environment.json."),
+		LOCTEXT("ExportEnvironmentTip", "Write directional, point, area, and sky lights to Config/Light.json."),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateStatic(&FShadowEngineSceneExporter::ExportEnvironment)));
 }

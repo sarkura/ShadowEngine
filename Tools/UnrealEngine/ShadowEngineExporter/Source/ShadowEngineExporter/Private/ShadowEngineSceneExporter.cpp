@@ -944,7 +944,7 @@ void FShadowEngineSceneExporter::ExportEnvironment()
 
 	TSharedRef<FJsonObject> Environment = MakeShared<FJsonObject>();
 	Environment->SetArrayField(TEXT("Light"), Lights);
-	const FString EnvironmentPath = ToDisk(ExportRoot, TEXT("Config/Environment.json"));
+	const FString EnvironmentPath = ToDisk(ExportRoot, TEXT("Config/Light.json"));
 	if (!SaveJson(EnvironmentPath, Environment))
 	{
 		Fail(FString::Printf(TEXT("Could not write %s."), *EnvironmentPath));

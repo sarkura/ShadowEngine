@@ -43,6 +43,9 @@ namespace ShadowEngine
         constexpr uint32 ShadowConstantSlots = 4096;
         constexpr uint32 ShadowConstantStride = 1024;
         constexpr float LevelWorldSize[ClipLevelCount] = {8.0F, 16.0F, 32.0F, 64.0F};
+        const float DirectionalOuterPage = LevelWorldSize[ClipLevelCount - 1] / static_cast<float>(PagesPerAxis);
+        const float DirectionalFadeEnd = LevelWorldSize[ClipLevelCount - 1] * 0.5F - DirectionalOuterPage;
+        const float DirectionalFadeStart = DirectionalFadeEnd - DirectionalOuterPage;
 
         struct GpuShadowConstants
         {
@@ -688,6 +691,8 @@ namespace ShadowEngine
 
             Record.Shadow[0] = 1.0F;
             Record.Shadow[1] = static_cast<float>(CasterSlot * ClipLevelCount);
+            Record.Shadow[2] = DirectionalFadeStart;
+            Record.Shadow[3] = DirectionalFadeEnd;
             DirectionalSet Set;
             Set.LightIndex = static_cast<uint32>(LightIndex);
             const Vec3 Direction = GLMAdapter::Normalize(RawDirection);
@@ -789,6 +794,12 @@ namespace ShadowEngine
                 if (Level.Far <= Level.Near)
                 {
                     Level.Far = Level.Near + 1.0F;
+                }
+                Level.Near = std::max(0.05F, std::floor(Level.Near / DirectionalOuterPage) * DirectionalOuterPage);
+                Level.Far = std::ceil(Level.Far / DirectionalOuterPage) * DirectionalOuterPage;
+                if (Level.Far <= Level.Near)
+                {
+                    Level.Far = Level.Near + DirectionalOuterPage;
                 }
 
                 const Mat4 Clip = GLMAdapter::OrthoRH_ZO(

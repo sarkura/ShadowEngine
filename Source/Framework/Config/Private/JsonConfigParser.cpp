@@ -1008,21 +1008,195 @@ namespace ShadowEngine
             return false;
         }
 
-        if (Document.MemberCount() != 1 || !Document.HasMember("EnvironmentMap"))
+        const char* const RootMembers[] = {"Sky", "Atmosphere", "Cloud"};
+        if (!RequireMembers(Document, RootMembers, std::size(RootMembers), "Environment file", ErrorMessage))
         {
-            SetError(ErrorMessage, "Global texture file must contain EnvironmentMap");
+            return false;
+        }
+
+        const RapidJSONValue Sky = FindObject(Document, "Sky", ErrorMessage);
+        if (Sky == nullptr)
+        {
+            return false;
+        }
+
+        const RapidJSONValue Atmosphere = FindObject(Document, "Atmosphere", ErrorMessage);
+        if (Atmosphere == nullptr)
+        {
+            return false;
+        }
+
+        const RapidJSONValue Cloud = FindObject(Document, "Cloud", ErrorMessage);
+        if (Cloud == nullptr)
+        {
+            return false;
+        }
+
+        const char* const SkyMembers[] = {"EnvironmentMap", "Mode", "FaceSize", "SunRadius"};
+        const char* const AtmosphereMembers[] = {
+            "Rayleigh",
+            "Mie",
+            "MieAbsorption",
+            "RayleighHeight",
+            "MieHeight",
+            "MieG",
+            "PlanetRadius",
+            "AtmosphereRadius",
+            "ViewerHeight",
+            "ViewSteps",
+            "LightSteps"};
+        const char* const CloudMembers[] = {
+            "Coverage",
+            "Altitude",
+            "Thickness",
+            "Density",
+            "ShapeScale",
+            "PatternScale",
+            "Threshold",
+            "Offset",
+            "Shape",
+            "Pattern",
+            "Profile"};
+        if (!RequireMembers(Sky, SkyMembers, std::size(SkyMembers), "Sky", ErrorMessage) ||
+            !RequireMembers(Atmosphere, AtmosphereMembers, std::size(AtmosphereMembers), "Atmosphere", ErrorMessage) ||
+            !RequireMembers(Cloud, CloudMembers, std::size(CloudMembers), "Cloud", ErrorMessage))
+        {
             return false;
         }
 
         GlobalTextureSetting::Setting ParsedSetting;
-        if (!ReadString(Document, "EnvironmentMap", ParsedSetting.EnvironmentMap, ErrorMessage))
+        std::string Source;
+        if (!ReadString(Sky, "EnvironmentMap", ParsedSetting.EnvironmentMap, ErrorMessage) ||
+            !ReadString(Sky, "Mode", Source, ErrorMessage) ||
+            !ReadInt(Sky, "FaceSize", ParsedSetting.FaceSize, ErrorMessage) ||
+            !ReadFloat(Sky, "SunRadius", ParsedSetting.SunRadius, ErrorMessage) ||
+            !ReadVec3(Atmosphere, "Rayleigh", ParsedSetting.Rayleigh, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "Mie", ParsedSetting.Mie, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "MieAbsorption", ParsedSetting.MieAbsorption, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "RayleighHeight", ParsedSetting.RayleighHeight, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "MieHeight", ParsedSetting.MieHeight, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "MieG", ParsedSetting.MieG, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "PlanetRadius", ParsedSetting.PlanetRadius, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "AtmosphereRadius", ParsedSetting.AtmosphereRadius, ErrorMessage) ||
+            !ReadFloat(Atmosphere, "ViewerHeight", ParsedSetting.ViewerHeight, ErrorMessage) ||
+            !ReadInt(Atmosphere, "ViewSteps", ParsedSetting.ViewSteps, ErrorMessage) ||
+            !ReadInt(Atmosphere, "LightSteps", ParsedSetting.LightSteps, ErrorMessage) ||
+            !ReadFloat(Cloud, "Coverage", ParsedSetting.CloudCoverage, ErrorMessage) ||
+            !ReadFloat(Cloud, "Altitude", ParsedSetting.CloudAltitude, ErrorMessage) ||
+            !ReadFloat(Cloud, "Thickness", ParsedSetting.CloudThickness, ErrorMessage) ||
+            !ReadFloat(Cloud, "Density", ParsedSetting.CloudDensity, ErrorMessage) ||
+            !ReadFloat(Cloud, "ShapeScale", ParsedSetting.CloudShapeScale, ErrorMessage) ||
+            !ReadFloat(Cloud, "PatternScale", ParsedSetting.CloudPatternScale, ErrorMessage) ||
+            !ReadFloat(Cloud, "Threshold", ParsedSetting.CloudThreshold, ErrorMessage) ||
+            !ReadFloat(Cloud, "Offset", ParsedSetting.CloudOffset, ErrorMessage) ||
+            !ReadString(Cloud, "Shape", ParsedSetting.CloudShape, ErrorMessage) ||
+            !ReadString(Cloud, "Pattern", ParsedSetting.CloudPattern, ErrorMessage) ||
+            !ReadString(Cloud, "Profile", ParsedSetting.CloudProfile, ErrorMessage))
         {
             return false;
         }
 
         if (ParsedSetting.EnvironmentMap.empty())
         {
-            SetError(ErrorMessage, "EnvironmentMap cannot be empty");
+            SetError(ErrorMessage, "Sky.EnvironmentMap cannot be empty");
+            return false;
+        }
+
+        if (Source == "Hdr")
+        {
+            ParsedSetting.Source = GlobalTextureSetting::SkySource::Hdr;
+        }
+        else if (Source == "Procedural")
+        {
+            ParsedSetting.Source = GlobalTextureSetting::SkySource::Procedural;
+        }
+        else
+        {
+            SetError(ErrorMessage, "Sky.Mode must be Hdr or Procedural");
+            return false;
+        }
+
+        const bool bFaceSize = ParsedSetting.FaceSize >= 32 && ParsedSetting.FaceSize <= 1024 &&
+            (ParsedSetting.FaceSize & (ParsedSetting.FaceSize - 1)) == 0;
+        if (!bFaceSize)
+        {
+            SetError(ErrorMessage, "Sky.FaceSize must be a power of two from 32 to 1024");
+            return false;
+        }
+
+        if (ParsedSetting.Rayleigh[0] <= 0.0F || ParsedSetting.Rayleigh[1] <= 0.0F || ParsedSetting.Rayleigh[2] <= 0.0F)
+        {
+            SetError(ErrorMessage, "Atmosphere.Rayleigh components must be positive");
+            return false;
+        }
+
+        if (ParsedSetting.Mie < 0.0F || ParsedSetting.MieAbsorption < 0.0F)
+        {
+            SetError(ErrorMessage, "Atmosphere.Mie and Atmosphere.MieAbsorption cannot be negative");
+            return false;
+        }
+
+        if (ParsedSetting.RayleighHeight <= 0.0F || ParsedSetting.MieHeight <= 0.0F)
+        {
+            SetError(ErrorMessage, "Atmosphere.RayleighHeight and Atmosphere.MieHeight must be positive");
+            return false;
+        }
+
+        if (ParsedSetting.MieG <= -1.0F || ParsedSetting.MieG >= 1.0F)
+        {
+            SetError(ErrorMessage, "Atmosphere.MieG must be inside -1 to 1");
+            return false;
+        }
+
+        if (ParsedSetting.PlanetRadius <= 0.0F || ParsedSetting.ViewerHeight <= 0.0F ||
+            ParsedSetting.AtmosphereRadius <= ParsedSetting.PlanetRadius + ParsedSetting.ViewerHeight)
+        {
+            SetError(ErrorMessage, "Atmosphere.AtmosphereRadius must contain the planet and the viewer");
+            return false;
+        }
+
+        if (ParsedSetting.SunRadius <= 0.0F || ParsedSetting.SunRadius >= 0.2F)
+        {
+            SetError(ErrorMessage, "Sky.SunRadius must be a positive angle below 0.2 radians");
+            return false;
+        }
+
+        if (ParsedSetting.ViewSteps < 4 || ParsedSetting.ViewSteps > 64 ||
+            ParsedSetting.LightSteps < 2 || ParsedSetting.LightSteps > 32)
+        {
+            SetError(ErrorMessage, "Atmosphere.ViewSteps must be 4 to 64 and Atmosphere.LightSteps must be 2 to 32");
+            return false;
+        }
+
+        if (ParsedSetting.CloudCoverage < 0.0F || ParsedSetting.CloudCoverage > 1.0F)
+        {
+            SetError(ErrorMessage, "Cloud.Coverage must be from 0 to 1");
+            return false;
+        }
+
+        if (ParsedSetting.CloudCoverage > 0.0F &&
+            (ParsedSetting.CloudShape.empty() || ParsedSetting.CloudPattern.empty() || ParsedSetting.CloudProfile.empty()))
+        {
+            SetError(ErrorMessage, "Cloud.Shape, Cloud.Pattern, and Cloud.Profile are required when Cloud.Coverage is above 0");
+            return false;
+        }
+
+        if (ParsedSetting.CloudShapeScale <= 0.0F || ParsedSetting.CloudPatternScale <= 0.0F)
+        {
+            SetError(ErrorMessage, "Cloud.ShapeScale and Cloud.PatternScale must be positive");
+            return false;
+        }
+
+        if (ParsedSetting.CloudThreshold < 0.0F || ParsedSetting.CloudThreshold >= 1.0F)
+        {
+            SetError(ErrorMessage, "Cloud.Threshold must be from 0 up to but not including 1");
+            return false;
+        }
+
+        if (ParsedSetting.CloudAltitude <= 0.0F || ParsedSetting.CloudThickness <= 0.0F || ParsedSetting.CloudDensity < 0.0F ||
+            ParsedSetting.PlanetRadius + ParsedSetting.CloudAltitude + ParsedSetting.CloudThickness >= ParsedSetting.AtmosphereRadius)
+        {
+            SetError(ErrorMessage, "The cloud shell must sit inside the atmosphere");
             return false;
         }
 

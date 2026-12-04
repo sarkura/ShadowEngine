@@ -387,9 +387,12 @@ namespace ShadowEngine
         return D3D12Texture::CreateColorTarget(Device.Get(), Width, Height, Format, bUnorderedAccess, ErrorMessage);
     }
 
-    std::unique_ptr<RHITexture> D3D12Device::CreateCubeTarget(uint32 FaceSize, std::string* ErrorMessage)
+    std::unique_ptr<RHITexture> D3D12Device::CreateCubeTarget(
+        uint32 FaceSize,
+        std::string* ErrorMessage,
+        bool bUnorderedAccess)
     {
-        return D3D12Texture::CreateCubeTarget(Device.Get(), FaceSize, ErrorMessage);
+        return D3D12Texture::CreateCubeTarget(Device.Get(), FaceSize, bUnorderedAccess, ErrorMessage);
     }
 
     std::unique_ptr<RHITexture> D3D12Device::CreateTexture(
@@ -593,7 +596,18 @@ namespace ShadowEngine
         auto& Target = static_cast<D3D12Texture&>(Texture);
         D3D12_UNORDERED_ACCESS_VIEW_DESC View{};
         View.Format = ToDXGIFormat(Target.GetFormat());
-        View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        if (Target.GetFaceCount() == 6)
+        {
+            View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+            View.Texture2DArray.MipSlice = 0;
+            View.Texture2DArray.FirstArraySlice = 0;
+            View.Texture2DArray.ArraySize = 6;
+            View.Texture2DArray.PlaneSlice = 0;
+        }
+        else
+        {
+            View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        }
         D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
         Cpu.ptr += static_cast<SIZE_T>(ResourceCount) * ResourceIncrement;
         Device->CreateUnorderedAccessView(Target.GetResource(), nullptr, &View, Cpu);
@@ -614,7 +628,18 @@ namespace ShadowEngine
         auto& Target = static_cast<D3D12Texture&>(Texture);
         D3D12_UNORDERED_ACCESS_VIEW_DESC View{};
         View.Format = ToDXGIFormat(Target.GetFormat());
-        View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        if (Target.GetFaceCount() == 6)
+        {
+            View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+            View.Texture2DArray.MipSlice = 0;
+            View.Texture2DArray.FirstArraySlice = 0;
+            View.Texture2DArray.ArraySize = 6;
+            View.Texture2DArray.PlaneSlice = 0;
+        }
+        else
+        {
+            View.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        }
         D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
         Cpu.ptr += static_cast<SIZE_T>(Index) * ResourceIncrement;
         Device->CreateUnorderedAccessView(Target.GetResource(), nullptr, &View, Cpu);

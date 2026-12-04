@@ -102,9 +102,40 @@ namespace ShadowEngine
 
     namespace GlobalTextureSetting
     {
+        enum class SkySource
+        {
+            Hdr,
+            Procedural
+        };
+
         struct Setting
         {
             std::string EnvironmentMap;
+            SkySource Source = SkySource::Hdr;
+            int FaceSize = 512;
+            std::vector<float> Rayleigh;
+            float Mie = 0.0F;
+            float MieAbsorption = 0.0F;
+            float RayleighHeight = 0.0F;
+            float MieHeight = 0.0F;
+            float MieG = 0.0F;
+            float PlanetRadius = 0.0F;
+            float AtmosphereRadius = 0.0F;
+            float ViewerHeight = 0.0F;
+            float SunRadius = 0.0F;
+            int ViewSteps = 0;
+            int LightSteps = 0;
+            float CloudCoverage = 0.0F;
+            float CloudAltitude = 0.0F;
+            float CloudThickness = 0.0F;
+            float CloudDensity = 0.0F;
+            float CloudShapeScale = 0.0F;
+            float CloudPatternScale = 0.0F;
+            float CloudThreshold = 0.0F;
+            float CloudOffset = 0.0F;
+            std::string CloudShape;
+            std::string CloudPattern;
+            std::string CloudProfile;
         };
     }
 }

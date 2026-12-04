@@ -78,7 +78,7 @@ float4 PixelMain(float4 Position : SV_Position) : SV_Target
                 continue;
             }
 
-            const float Visibility = DirectShadowVisibility(Sun, WorldPosition, Normal);
+            const float Visibility = DirectShadowVisibility(Sun, WorldPosition, Normal, CameraPosition.xyz);
             const float3 Radiance = Sun.Color.rgb * Sun.Color.a * Visibility;
             if (Sun.Direction.w > 0.0)
             {

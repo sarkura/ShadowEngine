@@ -56,7 +56,7 @@ float3 ShadeDirectional(MaterialSample Material, float3 Normal, float3 ToView, f
             continue;
         }
 
-        const float Visibility = DirectShadowVisibility(Light, WorldPosition, Normal);
+        const float Visibility = DirectShadowVisibility(Light, WorldPosition, Normal, PerObject.CameraPosition.xyz);
         const float3 Radiance = Light.Color.rgb * Light.Color.a * Visibility;
         if (Light.Direction.w > 0.0)
         {

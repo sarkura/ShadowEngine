@@ -2,9 +2,13 @@
 
 #include "Framework/Common/Public/NonCopyable.h"
 #include "Framework/Common/Public/Types.h"
+#include "Framework/Config/Public/ConfigSetting.h"
+#include "Framework/Render/Public/CloudBinding.h"
+#include "Framework/Render/Public/RenderProxy.h"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ShadowEngine
 {
@@ -25,6 +29,15 @@ namespace ShadowEngine
                 uint32 EquirectDescriptor,
                 uint32 EquirectSampler,
                 uint32 FaceSize,
+                std::string* ErrorMessage);
+
+            bool EnsureProcedural(
+                RHIDevice& Device,
+                ShaderManager& Shaders,
+                RHICommandList& Commands,
+                const GlobalTextureSetting::Setting& Sky,
+                const std::vector<DirectLightRenderProxy>& Lights,
+                const CloudGpuBinding& Clouds,
                 std::string* ErrorMessage);
 
             [[nodiscard]] bool IsReady() const
@@ -52,6 +65,7 @@ namespace ShadowEngine
             std::unique_ptr<RHIPipeline> Pipeline;
             std::unique_ptr<RHIBuffer> ConstantBuffer;
             uint32 Descriptor = 0xffffffff;
+            uint32 UnorderedAccess = 0xffffffff;
             bool bReady = false;
     };
 }

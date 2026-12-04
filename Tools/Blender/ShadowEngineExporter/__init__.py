@@ -531,7 +531,7 @@ def world_sky(world):
 class SHADOWENGINE_OT_export_environment(Operator):
     bl_idname = "export_scene.shadow_engine_environment"
     bl_label = "Export Environment"
-    bl_description = "Export the sun, point lights, area lights, and the world light to Config/Environment.json"
+    bl_description = "Export the sun, point lights, area lights, and the world light to Config/Light.json"
     bl_options = {"REGISTER"}
 
     point_radius: FloatProperty(
@@ -554,7 +554,7 @@ class SHADOWENGINE_OT_export_environment(Operator):
     def execute(self, context):
         root = Path(__file__).resolve().parent / "ExportData"
         lights, warnings = export_lights(context, self.point_radius, self.point_energy_scale)
-        environment_path = root / "Config" / "Environment.json"
+        environment_path = root / "Config" / "Light.json"
         write_json(environment_path, {"Light": lights})
         message = f"Exported {len(lights)} light(s) to {environment_path}"
         if warnings:
@@ -575,7 +575,7 @@ class SHADOWENGINE_PT_export(Panel):
         layout.operator(SHADOWENGINE_OT_export_assets.bl_idname, text="Export Assets")
         layout.operator(SHADOWENGINE_OT_export_environment.bl_idname, text="Export Environment")
         layout.label(text="Assets write meshes and Scene.json.")
-        layout.label(text="Environment writes Environment.json.")
+        layout.label(text="Environment writes Light.json.")
 
 
 def menu_export(self, context):

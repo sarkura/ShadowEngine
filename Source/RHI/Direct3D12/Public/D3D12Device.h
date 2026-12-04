@@ -90,7 +90,8 @@ namespace ShadowEngine
 
             std::unique_ptr<RHITexture> CreateCubeTarget(
                 uint32 FaceSize,
-                std::string* ErrorMessage = nullptr) override;
+                std::string* ErrorMessage = nullptr,
+                bool bUnorderedAccess = false) override;
 
             std::unique_ptr<RHITexture> CreateTexture(
                 const RHITextureDesc& Desc,

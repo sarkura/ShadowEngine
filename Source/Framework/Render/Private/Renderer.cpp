@@ -5,6 +5,7 @@
 #include "Framework/Asset/Public/MeshAsset.h"
 #include "Framework/Asset/Public/TextureAsset.h"
 #include "Framework/Common/Public/Log.h"
+#include "Framework/Config/Public/ConfigManager.h"
 #include "Framework/UI/Public/UIManager.h"
 #include "Framework/Material/Public/Material.h"
 #include "Framework/Material/Public/MaterialInstance.h"
@@ -1012,9 +1013,27 @@ namespace ShadowEngine
 
     bool Renderer::UploadEnvironment(ShaderManager& Shaders, std::string* ErrorMessage)
     {
-        const TextureAssetHandle Environment = Assets->GetEnvironmentMap();
-        RHITexture* Texture = UploadTexture(Environment, ErrorMessage);
-        if (Texture == nullptr)
+        const bool bProcedural =
+            ConfigManager::Get().GetGlobalTextureSetting().Source == GlobalTextureSetting::SkySource::Procedural;
+        if (!bProcedural)
+        {
+            const TextureAssetHandle Environment = Assets->GetEnvironmentMap();
+            RHITexture* Texture = UploadTexture(Environment, ErrorMessage);
+            if (Texture == nullptr)
+            {
+                return false;
+            }
+
+            const auto Descriptor = TextureDescriptors.find(Environment.Index);
+            if (Descriptor == TextureDescriptors.end())
+            {
+                SetErrorMessage(ErrorMessage, "Environment map descriptor is missing");
+                return false;
+            }
+
+            EnvironmentDescriptor = Descriptor->second;
+        }
+        else if (!Clouds.Ensure(*Device, ConfigManager::Get().GetGlobalTextureSetting(), ErrorMessage))
         {
             return false;
         }
@@ -1037,14 +1056,6 @@ namespace ShadowEngine
             GpuSamplers.emplace(0, std::move(Created));
         }
 
-        const auto Descriptor = TextureDescriptors.find(Environment.Index);
-        if (Descriptor == TextureDescriptors.end())
-        {
-            SetErrorMessage(ErrorMessage, "Environment map descriptor is missing");
-            return false;
-        }
-
-        EnvironmentDescriptor = Descriptor->second;
         EnvironmentSampler = Sampler->GetDescriptorIndex();
 
         const ShaderHandle SkyShader = Shaders.Register(
@@ -1077,7 +1088,7 @@ namespace ShadowEngine
             return false;
         }
 
-        SkyConstantBuffer = Device->CreateConstantBuffer(256, ErrorMessage);
+        SkyConstantBuffer = Device->CreateConstantBuffer(512, ErrorMessage);
         return SkyConstantBuffer != nullptr;
     }
 
@@ -1088,6 +1099,7 @@ namespace ShadowEngine
         SkyConstantBuffer.reset();
         EnvironmentDescriptor = 0;
         EnvironmentSampler = 0;
+        Clouds.Reset();
         MeshBatches.clear();
         GpuSamplers.clear();
         GpuTextures.clear();

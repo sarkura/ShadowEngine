@@ -1,7 +1,9 @@
 #include "ThirdPartyAdapter/Mathematics/Public/GLMAdapter.h"
+#include "Framework/Render/Public/CloudBinding.h"
 #include "Framework/Render/Public/SkyBackground.h"
 
 #include "Framework/Common/Public/Log.h"
+#include "Framework/Config/Public/ConfigManager.h"
 #include "Framework/UI/Public/UIManager.h"
 #include "Framework/RHI/Public/RHIBuffer.h"
 #include "Framework/RHI/Public/RHICommandList.h"
@@ -9,6 +11,7 @@
 #include "Framework/RHI/Public/RHISwapChain.h"
 
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -16,6 +19,8 @@ namespace ShadowEngine
 {
     namespace
     {
+        constexpr uint32 AtmosphereSunCapacity = 8;
+
         struct GpuSkyConstants
         {
             float InverseViewProjection[16];
@@ -23,8 +28,19 @@ namespace ShadowEngine
             float Viewport[4];
             uint32 Environment;
             uint32 Sampler;
-            uint32 Pad0;
-            uint32 Pad1;
+            uint32 Procedural;
+            uint32 SunCount;
+            float RayleighHeight[4];
+            float MieTerms[4];
+            float Planet[4];
+            uint32 ViewSteps;
+            uint32 LightSteps;
+            uint32 Pad[2];
+            float Cloud[4];
+            CloudGpuBinding Clouds;
+            float CloudTune[4];
+            float SunDirection[AtmosphereSunCapacity][4];
+            float SunRadiance[AtmosphereSunCapacity][4];
         };
     }
 
@@ -41,7 +57,8 @@ namespace ShadowEngine
 
     bool DrawSkyBackground(const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuSkyConstants) <= 256);
+        static_assert(sizeof(GpuSkyConstants) == 512);
+        static_assert(sizeof(GpuSkyConstants) <= 512);
         if (!UIManager::Get().GetState().Light.bSkyBackground)
         {
             return true;
@@ -69,8 +86,65 @@ namespace ShadowEngine
         Constants.CameraPosition[2] = CameraPosition.z;
         Constants.Viewport[0] = Width;
         Constants.Viewport[1] = Height;
+        Constants.Viewport[2] = Height > 0.0F ? 1.5F * GLMAdapter::Radians(45.0F) / Height : 0.0F;
         Constants.Environment = Context.EnvironmentDescriptor;
         Constants.Sampler = Context.EnvironmentSampler;
+        const GlobalTextureSetting::Setting Sky = ConfigManager::Get().GetGlobalTextureSetting();
+        if (Sky.Source == GlobalTextureSetting::SkySource::Procedural)
+        {
+            Constants.Procedural = 1;
+            Constants.RayleighHeight[0] = Sky.Rayleigh[0];
+            Constants.RayleighHeight[1] = Sky.Rayleigh[1];
+            Constants.RayleighHeight[2] = Sky.Rayleigh[2];
+            Constants.RayleighHeight[3] = Sky.RayleighHeight;
+            Constants.MieTerms[0] = Sky.Mie;
+            Constants.MieTerms[1] = Sky.MieAbsorption;
+            Constants.MieTerms[2] = Sky.MieHeight;
+            Constants.MieTerms[3] = Sky.MieG;
+            Constants.Planet[0] = Sky.PlanetRadius;
+            Constants.Planet[1] = Sky.AtmosphereRadius;
+            Constants.Planet[2] = Sky.ViewerHeight;
+            Constants.Planet[3] = Sky.SunRadius;
+            Constants.ViewSteps = static_cast<uint32>(Sky.ViewSteps);
+            Constants.LightSteps = static_cast<uint32>(Sky.LightSteps);
+            Constants.Cloud[0] = Sky.CloudCoverage;
+            Constants.Cloud[1] = Sky.CloudAltitude;
+            Constants.Cloud[2] = Sky.CloudThickness;
+            Constants.Cloud[3] = Sky.CloudDensity;
+            Constants.Clouds = Context.CloudBinding;
+            Constants.CloudTune[0] = Sky.CloudShapeScale;
+            Constants.CloudTune[1] = Sky.CloudPatternScale;
+            Constants.CloudTune[2] = Sky.CloudThreshold;
+            Constants.CloudTune[3] = Sky.CloudOffset;
+            if (Context.DirectLights != nullptr)
+            {
+                for (const DirectLightRenderProxy& Light : *Context.DirectLights)
+                {
+                    if (!Light.bAtmosphere || Light.Intensity <= 0.0F || Constants.SunCount >= AtmosphereSunCapacity)
+                    {
+                        continue;
+                    }
+
+                    const float Length = std::sqrt(
+                        Light.Direction[0] * Light.Direction[0] +
+                        Light.Direction[1] * Light.Direction[1] +
+                        Light.Direction[2] * Light.Direction[2]);
+                    if (Length <= 0.0F)
+                    {
+                        continue;
+                    }
+
+                    const uint32 Slot = Constants.SunCount;
+                    Constants.SunDirection[Slot][0] = -Light.Direction[0] / Length;
+                    Constants.SunDirection[Slot][1] = -Light.Direction[1] / Length;
+                    Constants.SunDirection[Slot][2] = -Light.Direction[2] / Length;
+                    Constants.SunRadiance[Slot][0] = Light.Color[0] * Light.Intensity;
+                    Constants.SunRadiance[Slot][1] = Light.Color[1] * Light.Intensity;
+                    Constants.SunRadiance[Slot][2] = Light.Color[2] * Light.Intensity;
+                    ++Constants.SunCount;
+                }
+            }
+        }
         if (!Context.SkyConstants->Update(0, {reinterpret_cast<const uint8*>(&Constants), sizeof(Constants)}))
         {
             Log::Error("Failed to write sky constants");

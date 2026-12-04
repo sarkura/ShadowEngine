@@ -200,6 +200,7 @@ namespace ShadowEngine
     std::unique_ptr<D3D12Texture> D3D12Texture::CreateCubeTarget(
         ID3D12Device* Device,
         uint32 FaceSize,
+        bool bUnorderedAccess,
         std::string* ErrorMessage)
     {
         if (FaceSize == 0)
@@ -222,23 +223,43 @@ namespace ShadowEngine
         ResourceDesc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
         ResourceDesc.SampleDesc.Count = 1;
         ResourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        ResourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        ResourceDesc.Flags = bUnorderedAccess
+            ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
+            : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
         D3D12_CLEAR_VALUE ClearValue{};
         ClearValue.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        const D3D12_RESOURCE_STATES InitialState = bUnorderedAccess
+            ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+            : D3D12_RESOURCE_STATE_RENDER_TARGET;
 
         ComPtr<ID3D12Resource> Resource;
         HRESULT Result = Device->CreateCommittedResource(
             &HeapProperties,
             D3D12_HEAP_FLAG_NONE,
             &ResourceDesc,
-            D3D12_RESOURCE_STATE_RENDER_TARGET,
-            &ClearValue,
+            InitialState,
+            bUnorderedAccess ? nullptr : &ClearValue,
             IID_PPV_ARGS(Resource.GetAddressOf()));
         if (FAILED(Result))
         {
             SetErrorMessage(ErrorMessage, "CreateCommittedResource failed for the cube target: " + FormatHResult(Result));
             return nullptr;
+        }
+
+        if (bUnorderedAccess)
+        {
+            auto Texture = std::make_unique<D3D12Texture>(
+                std::move(Resource),
+                FaceSize,
+                FaceSize,
+                ERHIFormat::R32G32B32A32_Float,
+                InitialState,
+                D3D12_CPU_DESCRIPTOR_HANDLE{},
+                D3D12_CPU_DESCRIPTOR_HANDLE{},
+                ComPtr<ID3D12DescriptorHeap>{});
+            Texture->FaceCount = 6;
+            return Texture;
         }
 
         D3D12_DESCRIPTOR_HEAP_DESC HeapDesc{};

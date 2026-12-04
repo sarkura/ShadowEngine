@@ -45,6 +45,12 @@ target_include_directories(Cgltf SYSTEM INTERFACE
     ${SHADOW_THIRDPARTY_DIR}/Cgltf/cgltf
 )
 
+# ddspp (header-only DDS header decoder)
+add_library(DDSpp INTERFACE)
+target_include_directories(DDSpp SYSTEM INTERFACE
+    ${SHADOW_THIRDPARTY_DIR}/DDSpp/ddspp
+)
+
 # GLM (header-only)
 add_library(GLM INTERFACE)
 target_include_directories(GLM SYSTEM INTERFACE
@@ -88,6 +94,7 @@ endif()
 # Engine-facing entry points for the third-party functions actually used.
 set(SHADOW_THIRDPARTY_ADAPTER_SOURCES
     ${SHADOW_SOURCE_DIR}/ThirdPartyAdapter/Texture/Private/STBAdapter.cpp
+    ${SHADOW_SOURCE_DIR}/ThirdPartyAdapter/Texture/Private/DDSAdapter.cpp
     ${SHADOW_SOURCE_DIR}/ThirdPartyAdapter/Mesh/Private/CGLTFAdapter.cpp
     ${SHADOW_SOURCE_DIR}/ThirdPartyAdapter/Serialization/Private/RapidJSONAdapter.cpp
     ${SHADOW_SOURCE_DIR}/ThirdPartyAdapter/Mathematics/Private/GLMAdapter.cpp
@@ -104,6 +111,7 @@ target_link_libraries(ThirdPartyAdapter
     RapidJSON
     Stb
     Cgltf
+    DDSpp
     MeshOptimizer
 )
 

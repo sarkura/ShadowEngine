@@ -11,14 +11,16 @@ cbuffer ShadowSampleConstants
 };
 #endif
 
-float SampleVirtualPage(
+bool ReadVirtualPage(
     float2 Uv,
     float Level,
     float Reference,
     Texture2D Atlas,
     Texture2D Pages,
-    SamplerState PointSampler)
+    SamplerState PointSampler,
+    out float Visibility)
 {
+    Visibility = 1.0;
     const float PagesPerAxis = Shadow.VirtualInfo.x;
     const float PageSize = Shadow.VirtualInfo.y;
     const float2 VirtualTexel = Uv * PagesPerAxis * PageSize;
@@ -26,7 +28,7 @@ float SampleVirtualPage(
     const int2 Page = int2(floor(VirtualTexel / PageSize));
     if (Page.x < 0 || Page.y < 0 || Page.x >= int(PagesPerAxis) || Page.y >= int(PagesPerAxis))
     {
-        return 1.0;
+        return false;
     }
 
     const float2 PageUv = frac(VirtualTexel / PageSize);
@@ -37,13 +39,14 @@ float SampleVirtualPage(
     const float4 Entry = Pages.SampleLevel(PointSampler, TableUv, 0);
     if (Entry.b < 0.5)
     {
-        return 1.0;
+        return false;
     }
 
     const int2 Physical = int2(floor(Entry.r * 255.0 + 0.5), floor(Entry.g * 255.0 + 0.5));
     const int2 Local = clamp(int2(floor(PageUv * PageSize)), int2(0, 0), int2(PageSizeInt - 1, PageSizeInt - 1));
     const float Depth = Atlas.Load(int3(Physical * PageSizeInt + Local, 0)).r;
-    return Reference <= Depth ? 1.0 : 0.0;
+    Visibility = Reference <= Depth ? 1.0 : 0.0;
+    return true;
 }
 
 bool EvaluateClipLevel(
@@ -88,20 +91,49 @@ bool EvaluateClipLevel(
     const float Reference = Ndc.z - Bias;
     const float Texel = 1.0 / (PagesPerAxis * Shadow.VirtualInfo.y);
     float Sum = 0.0;
+    float Weight = 0.0;
     [unroll]
     for (int Y = -1; Y <= 1; ++Y)
     {
         [unroll]
         for (int X = -1; X <= 1; ++X)
         {
-            Sum += SampleVirtualPage(Uv + float2(X, Y) * Texel * 0.5, Level, Reference, Atlas, Pages, PointSampler);
+            float Tap = 1.0;
+            if (ReadVirtualPage(Uv + float2(X, Y) * Texel * 0.5, Level, Reference, Atlas, Pages, PointSampler, Tap))
+            {
+                Sum += Tap;
+                Weight += 1.0;
+            }
         }
     }
-    Visibility = Sum / 9.0;
+    if (Weight <= 0.0)
+    {
+        return false;
+    }
+
+    Visibility = Sum / Weight;
     return true;
 }
 
-float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, float3 Normal)
+float DirectShadowFade(ForwardDirectLight Light, float3 WorldPosition, float3 Camera)
+{
+    const float FadeStart = Light.Shadow.z;
+    const float FadeEnd = Light.Shadow.w;
+    if (FadeEnd <= FadeStart)
+    {
+        return 1.0;
+    }
+
+    const float3 Direction = normalize(Light.Direction.xyz);
+    const float3 UpAxis = abs(Direction.y) > 0.99 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
+    const float3 Right = normalize(cross(Direction, UpAxis));
+    const float3 Up = cross(Right, Direction);
+    const float3 Offset = WorldPosition - Camera;
+    const float Reach = max(abs(dot(Offset, Right)), abs(dot(Offset, Up)));
+    return saturate((FadeEnd - Reach) / (FadeEnd - FadeStart));
+}
+
+float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, float3 Normal, float3 Camera)
 {
     if (Light.Shadow.x <= 0.0)
     {
@@ -124,6 +156,7 @@ float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, flo
     const float Bias = 0.0004 + Slope * 0.002;
     const uint Base = (uint)Light.Shadow.y;
     float Visibility = 1.0;
+    bool bFound = false;
     [unroll]
     for (uint Level = 0; Level < 4; ++Level)
     {
@@ -141,10 +174,16 @@ float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, flo
                 PointSampler,
                 Visibility))
         {
-            return Visibility;
+            bFound = true;
+            break;
         }
     }
-    return 1.0;
+    if (!bFound)
+    {
+        return 1.0;
+    }
+
+    return lerp(1.0, Visibility, DirectShadowFade(Light, WorldPosition, Camera));
 }
 
 void PointFaceAxes(int Face, out float3 Forward, out float3 Up)

@@ -54,7 +54,7 @@ namespace ShadowEngine
 
         EnvironmentSetting::Setting LoadedEnvironment;
         if (!JsonConfigParser::LoadEnvironmentSetting(
-                ConfigDirectory / "Environment.json",
+                ConfigDirectory / "Light.json",
                 LoadedEnvironment,
                 ErrorMessage))
         {
@@ -63,7 +63,7 @@ namespace ShadowEngine
 
         GlobalTextureSetting::Setting LoadedGlobalTextures;
         if (!JsonConfigParser::LoadGlobalTextureSetting(
-                ConfigDirectory / "GlobalTexture.json",
+                ConfigDirectory / "Environment.json",
                 LoadedGlobalTextures,
                 ErrorMessage))
         {

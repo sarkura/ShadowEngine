@@ -295,29 +295,29 @@ namespace
             return false;
         }
 
-        const std::filesystem::path EnvironmentPath = ProjectRoot / "Config" / "Environment.json";
-        std::ofstream EnvironmentOutput(EnvironmentPath, std::ios::binary | std::ios::trunc);
-        if (!EnvironmentOutput)
+        const std::filesystem::path LightPath = ProjectRoot / "Config" / "Light.json";
+        std::ofstream LightOutput(LightPath, std::ios::binary | std::ios::trunc);
+        if (!LightOutput)
         {
             if (ErrorMessage != nullptr)
             {
-                *ErrorMessage = "Unable to write " + EnvironmentPath.generic_string();
+                *ErrorMessage = "Unable to write " + LightPath.generic_string();
             }
             return false;
         }
 
-        EnvironmentOutput << "{\n    \"Light\": []\n}\n";
-        if (!EnvironmentOutput)
+        LightOutput << "{\n    \"Light\": []\n}\n";
+        if (!LightOutput)
         {
             if (ErrorMessage != nullptr)
             {
-                *ErrorMessage = "Unable to write " + EnvironmentPath.generic_string();
+                *ErrorMessage = "Unable to write " + LightPath.generic_string();
             }
             return false;
         }
 
         std::cout << "Cleared scene " << ScenePath.generic_string() << '\n';
-        std::cout << "Cleared environment " << EnvironmentPath.generic_string() << '\n';
+        std::cout << "Cleared lights " << LightPath.generic_string() << '\n';
         return true;
     }
 

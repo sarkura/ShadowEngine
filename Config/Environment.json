@@ -1,49 +1,37 @@
 {
-    "Light":
-    [
-        {
-            "Type": "DirectLight",
-            "Index": 0,
-            "Direction": [1.0, -1.0, -0.4],
-            "Color": [1, 1, 1],
-            "Intensity": 1.2,
-            "Atmosphere": true,
-            "CastShadow": true
-        },
-        {
-            "Type": "PointLight",
-            "Index": 0,
-            "Position": [2000, 1, 4],
-            "Color": [1, 0.85, 0.7],
-            "Intensity": 6.0,
-            "Radius": 16.0,
-            "CastShadow": true
-        },
-        {
-            "Type": "PointLight",
-            "Index": 1,
-            "Position": [-4000, 3, 1],
-            "Color": [0.4, 0.6, 1],
-            "Intensity": 5.0,
-            "Radius": 14.0,
-            "CastShadow": true
-        },
-        {
-            "Type": "AreaLight",
-            "Index": 0,
-            "Position": [0, 4, 0],
-            "Direction": [0, -1, 0],
-            "Width": 3.0,
-            "Height": 1.5,
-            "Color": [1.0, 0.72, 0.42],
-            "Intensity": 14.0,
-            "Radius": 12.0,
-            "CastShadow": true
-        },
-        {
-            "Type": "SkyLight",
-            "Color": [0.45, 0.55, 0.75],
-            "Intensity": 0.25
-        }
-    ]
+    "Sky":
+    {
+        "EnvironmentMap": "Assets/Environment/Puresky.hdr",
+        "Mode": "Procedural",
+        "FaceSize": 512,
+        "SunRadius": 0.004675
+    },
+    "Atmosphere":
+    {
+        "Rayleigh": [0.000005802, 0.000013558, 0.0000331],
+        "Mie": 0.000003996,
+        "MieAbsorption": 0.0000044,
+        "RayleighHeight": 8000.0,
+        "MieHeight": 1200.0,
+        "MieG": 0.8,
+        "PlanetRadius": 6360000.0,
+        "AtmosphereRadius": 6420000.0,
+        "ViewerHeight": 100.0,
+        "ViewSteps": 16,
+        "LightSteps": 8
+    },
+    "Cloud":
+    {
+        "Coverage": 0.4,
+        "Altitude": 2500.0,
+        "Thickness": 1000.0,
+        "Density": 0.0012,
+        "ShapeScale": 10000.0,
+        "PatternScale": 80000.0,
+        "Threshold": 0.55,
+        "Offset": 41000.0,
+        "Shape": "Assets/Environment/Cloud/VT_PerlinWorley_Balanced.DDS",
+        "Pattern": "Assets/Environment/Cloud/T_CloudPattern.DDS",
+        "Profile": "Assets/Environment/Cloud/T_Profile_08.DDS"
+    }
 }
