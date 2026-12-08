@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Framework/Common/Public/NonCopyable.h"
+#include "Framework/Config/Public/ConfigSetting.h"
+#include "Framework/UI/Public/UIManager.h"
 #include "Framework/Render/Public/Camera.h"
 #include "Framework/Render/Public/CloudField.h"
+#include "Framework/Render/Public/InstanceScene.h"
 #include "Framework/Render/Public/MeshBatch.h"
 #include "Framework/Render/Public/RenderProxy.h"
 #include "Framework/Render/Public/RenderQueue.h"
@@ -68,6 +71,11 @@ namespace ShadowEngine
                 return false;
             }
 
+            [[nodiscard]] virtual bool UsesGBuffer() const
+            {
+                return false;
+            }
+
             [[nodiscard]] virtual ERHIFormat GetSceneColorFormat() const;
 
             virtual bool PrepareFrame();
@@ -107,12 +115,16 @@ namespace ShadowEngine
             uint32 ConstantCapacity = 0;
             Camera ViewCamera;
             float FrameDeltaTime = 0.0F;
+            UIManager::State FrameInterface;
+            GlobalTextureSetting::Setting FrameSky;
+            bool bInterfaceActive = false;
             RenderPass* FramePass = nullptr;
             UIRender Interface;
 
         private:
             RenderItemFilter ItemFilter;
             RenderQueue DrawQueue;
+            InstanceScene Instances;
 
             struct ViewFrustum
             {

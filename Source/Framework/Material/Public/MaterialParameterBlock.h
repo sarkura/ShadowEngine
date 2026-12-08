@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Framework/Asset/Public/AssetHandle.h"
+#include "Framework/AssetCore/Public/AssetHandle.h"
 #include "Framework/Common/Public/Types.h"
 
 #include <array>

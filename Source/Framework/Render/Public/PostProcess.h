@@ -2,6 +2,7 @@
 
 #include "Framework/Common/Public/NonCopyable.h"
 #include "Framework/RHI/Public/RHIEnums.h"
+#include "Framework/UI/Public/UIManager.h"
 
 #include <memory>
 #include <string>
@@ -9,6 +10,7 @@
 
 namespace ShadowEngine
 {
+    class InstanceScene;
     class MeshBatch;
     class RenderItem;
     class RHIBuffer;
@@ -38,15 +40,15 @@ namespace ShadowEngine
                 RHITexture& BackBuffer,
                 RHITexture& Depth,
                 RHIBuffer& ObjectConstants,
-                const std::vector<RenderItem>& Items,
-                const std::vector<MeshBatch>& Batches,
+                InstanceScene& Instances,
                 const float InverseViewProjection[16],
                 const float PreviousViewProjection[16],
                 const float CameraPosition[3],
                 uint32 Width,
                 uint32 Height,
                 uint32 ConstantAlignment,
-                float DeltaTime);
+                float DeltaTime,
+                const UIManager::State& Interface);
 
         private:
             struct Target

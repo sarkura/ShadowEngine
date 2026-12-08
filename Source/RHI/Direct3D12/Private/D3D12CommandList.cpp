@@ -61,7 +61,21 @@ namespace ShadowEngine
             return false;
         }
 
+        D3D12_INDIRECT_ARGUMENT_DESC MeshArgument{};
+        MeshArgument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH;
+        D3D12_COMMAND_SIGNATURE_DESC MeshSignature{};
+        MeshSignature.ByteStride = sizeof(RHIDispatchMeshArguments);
+        MeshSignature.NumArgumentDescs = 1;
+        MeshSignature.pArgumentDescs = &MeshArgument;
+        Result = Device->CreateCommandSignature(&MeshSignature, nullptr, IID_PPV_ARGS(MeshCommandSignature.GetAddressOf()));
+        if (FAILED(Result))
+        {
+            SetErrorMessage(ErrorMessage, "CreateCommandSignature failed for mesh dispatch: " + FormatHResult(Result));
+            return false;
+        }
+
         static_assert(sizeof(RHIDrawIndexedArguments) == sizeof(D3D12_DRAW_INDEXED_ARGUMENTS));
+        static_assert(sizeof(RHIDispatchMeshArguments) == sizeof(D3D12_DISPATCH_MESH_ARGUMENTS));
         return true;
     }
 
@@ -388,18 +402,39 @@ namespace ShadowEngine
             0);
     }
 
-    void D3D12CommandList::DrawMeshlets(
+    void D3D12CommandList::BarrierUnorderedAccess(RHIBuffer& Buffer)
+    {
+        D3D12_RESOURCE_BARRIER Barrier{};
+        Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        Barrier.UAV.pResource = static_cast<D3D12Buffer&>(Buffer).GetResource();
+        CommandList->ResourceBarrier(1, &Barrier);
+    }
+
+    void D3D12CommandList::UseBufferAsUnorderedAccess(RHIBuffer& Buffer)
+    {
+        Transition(static_cast<D3D12Buffer&>(Buffer), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+
+    void D3D12CommandList::UseBufferAsShaderResource(RHIBuffer& Buffer)
+    {
+        Transition(
+            static_cast<D3D12Buffer&>(Buffer),
+            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+
+    void D3D12CommandList::UseBufferAsIndirectArgument(RHIBuffer& Buffer)
+    {
+        Transition(static_cast<D3D12Buffer&>(Buffer), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+    }
+
+    void D3D12CommandList::BindMeshResources(
         RHIBuffer& Vertices,
         RHIBuffer& VertexIds,
         RHIBuffer& PrimitiveIndices,
         RHIBuffer& Meshlets,
-        uint32 MeshletCount)
+        RHIBuffer& Instances,
+        uint32 InstanceByteOffset)
     {
-        if (MeshletCount == 0 || CurrentPipeline == nullptr || !CurrentPipeline->IsMesh() || MeshCommands == nullptr)
-        {
-            return;
-        }
-
         const UINT Root = CurrentPipeline->GetMeshResourceRoot();
         const auto Address = [](RHIBuffer& Buffer)
         {
@@ -409,7 +444,50 @@ namespace ShadowEngine
         CommandList->SetGraphicsRootShaderResourceView(Root + 1, Address(VertexIds));
         CommandList->SetGraphicsRootShaderResourceView(Root + 2, Address(PrimitiveIndices));
         CommandList->SetGraphicsRootShaderResourceView(Root + 3, Address(Meshlets));
+        CommandList->SetGraphicsRootShaderResourceView(Root + 4, Address(Instances) + InstanceByteOffset);
+    }
+
+    void D3D12CommandList::DrawMeshlets(
+        RHIBuffer& Vertices,
+        RHIBuffer& VertexIds,
+        RHIBuffer& PrimitiveIndices,
+        RHIBuffer& Meshlets,
+        RHIBuffer& Instances,
+        uint32 InstanceByteOffset,
+        uint32 MeshletCount)
+    {
+        if (MeshletCount == 0 || CurrentPipeline == nullptr || !CurrentPipeline->IsMesh() || MeshCommands == nullptr)
+        {
+            return;
+        }
+
+        BindMeshResources(Vertices, VertexIds, PrimitiveIndices, Meshlets, Instances, InstanceByteOffset);
         MeshCommands->DispatchMesh(MeshletCount, 1, 1);
+    }
+
+    void D3D12CommandList::DrawMeshletsIndirect(
+        RHIBuffer& Vertices,
+        RHIBuffer& VertexIds,
+        RHIBuffer& PrimitiveIndices,
+        RHIBuffer& Meshlets,
+        RHIBuffer& Instances,
+        uint32 InstanceByteOffset,
+        RHIBuffer& Arguments,
+        uint32 ArgumentOffset)
+    {
+        if (CurrentPipeline == nullptr || !CurrentPipeline->IsMesh() || MeshCommands == nullptr || MeshCommandSignature == nullptr)
+        {
+            return;
+        }
+
+        BindMeshResources(Vertices, VertexIds, PrimitiveIndices, Meshlets, Instances, InstanceByteOffset);
+        CommandList->ExecuteIndirect(
+            MeshCommandSignature.Get(),
+            1,
+            static_cast<D3D12Buffer&>(Arguments).GetResource(),
+            ArgumentOffset,
+            nullptr,
+            0);
     }
 
     void D3D12CommandList::Dispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
@@ -446,5 +524,24 @@ namespace ShadowEngine
         CommandList->ResourceBarrier(1, &Barrier);
 
         Texture.SetState(NewState);
+    }
+
+    void D3D12CommandList::Transition(D3D12Buffer& Buffer, D3D12_RESOURCE_STATES NewState)
+    {
+        const D3D12_RESOURCE_STATES OldState = Buffer.GetState();
+        if (OldState == NewState)
+        {
+            return;
+        }
+
+        D3D12_RESOURCE_BARRIER Barrier{};
+        Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        Barrier.Transition.pResource = Buffer.GetResource();
+        Barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        Barrier.Transition.StateBefore = OldState;
+        Barrier.Transition.StateAfter = NewState;
+        CommandList->ResourceBarrier(1, &Barrier);
+        Buffer.SetState(NewState);
     }
 }

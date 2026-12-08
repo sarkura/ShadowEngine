@@ -64,6 +64,11 @@ namespace ShadowEngine
                 uint32 Stride,
                 std::string* ErrorMessage = nullptr) = 0;
 
+            virtual std::unique_ptr<RHIBuffer> CreateStorageBuffer(
+                uint32 Size,
+                uint32 Stride,
+                std::string* ErrorMessage = nullptr) = 0;
+
             virtual bool CreateBufferShaderResourceView(
                 RHIBuffer& Buffer,
                 uint32 ElementCount,
@@ -75,6 +80,22 @@ namespace ShadowEngine
                 RHIBuffer& Buffer,
                 uint32 ElementCount,
                 uint32 Stride,
+                uint32 Index,
+                std::string* ErrorMessage = nullptr) = 0;
+
+            virtual bool CreateBufferUnorderedAccessView(
+                RHIBuffer& Buffer,
+                uint32 ElementCount,
+                uint32 Stride,
+                bool bRaw,
+                uint32& OutIndex,
+                std::string* ErrorMessage = nullptr) = 0;
+
+            virtual bool UpdateBufferUnorderedAccessView(
+                RHIBuffer& Buffer,
+                uint32 ElementCount,
+                uint32 Stride,
+                bool bRaw,
                 uint32 Index,
                 std::string* ErrorMessage = nullptr) = 0;
 

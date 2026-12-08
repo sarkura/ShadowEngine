@@ -1,5 +1,5 @@
 #include "ThirdPartyAdapter/Serialization/Public/RapidJSONAdapter.h"
-#include "Framework/Config/Public/DescriptionParser.h"
+#include "Framework/Asset/Public/DescriptionParser.h"
 
 #include "Framework/Common/Public/Log.h"
 #include "Framework/Config/Private/JsonDocument.h"

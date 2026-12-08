@@ -9,8 +9,8 @@
     "Atmosphere":
     {
         "Rayleigh": [0.000005802, 0.000013558, 0.0000331],
-        "Mie": 0.000003996,
-        "MieAbsorption": 0.0000044,
+        "Mie": 0.0000016,
+        "MieAbsorption": 0.0000018,
         "RayleighHeight": 8000.0,
         "MieHeight": 1200.0,
         "MieG": 0.8,

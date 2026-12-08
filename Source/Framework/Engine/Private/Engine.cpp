@@ -1,6 +1,6 @@
 #include "Framework/Engine/Public/Engine.h"
 
-#include "Framework/Asset/Public/AssetHandle.h"
+#include "Framework/AssetCore/Public/AssetHandle.h"
 #include "Framework/Asset/Public/MeshAsset.h"
 #include "Framework/Common/Public/Log.h"
 #include "Framework/UI/Public/UIManager.h"

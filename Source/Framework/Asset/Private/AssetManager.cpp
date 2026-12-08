@@ -4,7 +4,7 @@
 #include "Framework/Asset/Public/TextureAsset.h"
 #include "Framework/Common/Public/Log.h"
 #include "Framework/Config/Public/ConfigManager.h"
-#include "Framework/Config/Public/DescriptionParser.h"
+#include "Framework/Asset/Public/DescriptionParser.h"
 #include "Framework/Shader/Public/ShaderManager.h"
 #include "Framework/Material/Public/Material.h"
 #include "Framework/Material/Public/MaterialInstance.h"

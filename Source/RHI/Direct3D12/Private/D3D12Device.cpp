@@ -294,6 +294,20 @@ namespace ShadowEngine
         return Buffer;
     }
 
+    std::unique_ptr<RHIBuffer> D3D12Device::CreateStorageBuffer(
+        uint32 Size,
+        uint32 Stride,
+        std::string* ErrorMessage)
+    {
+        auto Buffer = std::make_unique<D3D12Buffer>();
+        if (!Buffer->InitializeStorage(Device.Get(), Size, Stride, ErrorMessage))
+        {
+            return nullptr;
+        }
+
+        return Buffer;
+    }
+
     bool D3D12Device::CreateBufferShaderResourceView(
         RHIBuffer& Buffer,
         uint32 ElementCount,
@@ -353,6 +367,68 @@ namespace ShadowEngine
         D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
         Cpu.ptr += static_cast<SIZE_T>(Index) * ResourceIncrement;
         Device->CreateShaderResourceView(Structured.GetResource(), &View, Cpu);
+        return true;
+    }
+
+    bool D3D12Device::CreateBufferUnorderedAccessView(
+        RHIBuffer& Buffer,
+        uint32 ElementCount,
+        uint32 Stride,
+        bool bRaw,
+        uint32& OutIndex,
+        std::string* ErrorMessage)
+    {
+        constexpr uint32 ResourceCapacity = 1024;
+        if (ResourceHeap == nullptr || ResourceCount >= ResourceCapacity || ElementCount == 0 || (!bRaw && Stride == 0))
+        {
+            SetErrorMessage(ErrorMessage, "Shader resource descriptor heap is full");
+            return false;
+        }
+
+        auto& Storage = static_cast<D3D12Buffer&>(Buffer);
+        D3D12_UNORDERED_ACCESS_VIEW_DESC View{};
+        View.Format = bRaw ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_UNKNOWN;
+        View.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+        View.Buffer.FirstElement = 0;
+        View.Buffer.NumElements = ElementCount;
+        View.Buffer.StructureByteStride = bRaw ? 0 : Stride;
+        View.Buffer.Flags = bRaw ? D3D12_BUFFER_UAV_FLAG_RAW : D3D12_BUFFER_UAV_FLAG_NONE;
+
+        D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
+        Cpu.ptr += static_cast<SIZE_T>(ResourceCount) * ResourceIncrement;
+        Device->CreateUnorderedAccessView(Storage.GetResource(), nullptr, &View, Cpu);
+        OutIndex = ResourceCount;
+        ++ResourceCount;
+        return true;
+    }
+
+    bool D3D12Device::UpdateBufferUnorderedAccessView(
+        RHIBuffer& Buffer,
+        uint32 ElementCount,
+        uint32 Stride,
+        bool bRaw,
+        uint32 Index,
+        std::string* ErrorMessage)
+    {
+        constexpr uint32 ResourceCapacity = 1024;
+        if (ResourceHeap == nullptr || Index >= ResourceCount || Index >= ResourceCapacity || ElementCount == 0 || (!bRaw && Stride == 0))
+        {
+            SetErrorMessage(ErrorMessage, "Unordered access descriptor is missing");
+            return false;
+        }
+
+        auto& Storage = static_cast<D3D12Buffer&>(Buffer);
+        D3D12_UNORDERED_ACCESS_VIEW_DESC View{};
+        View.Format = bRaw ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_UNKNOWN;
+        View.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+        View.Buffer.FirstElement = 0;
+        View.Buffer.NumElements = ElementCount;
+        View.Buffer.StructureByteStride = bRaw ? 0 : Stride;
+        View.Buffer.Flags = bRaw ? D3D12_BUFFER_UAV_FLAG_RAW : D3D12_BUFFER_UAV_FLAG_NONE;
+
+        D3D12_CPU_DESCRIPTOR_HANDLE Cpu = ResourceHeap->GetCPUDescriptorHandleForHeapStart();
+        Cpu.ptr += static_cast<SIZE_T>(Index) * ResourceIncrement;
+        Device->CreateUnorderedAccessView(Storage.GetResource(), nullptr, &View, Cpu);
         return true;
     }
 

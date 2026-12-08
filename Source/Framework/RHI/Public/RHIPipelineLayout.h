@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Framework/Shader/Public/ShaderReflection.h"
+#include "Framework/RHI/Public/ShaderReflection.h"
 
 #include <array>
 #include <cstdint>

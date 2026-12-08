@@ -3,8 +3,6 @@
 #include "Framework/Asset/Public/AssetManager.h"
 #include "Framework/Asset/Public/TextureAsset.h"
 #include "Framework/Common/Public/Log.h"
-#include "Framework/Config/Public/ConfigManager.h"
-#include "Framework/UI/Public/UIManager.h"
 #include "Framework/RHI/Public/RHIDefinitions.h"
 #include "Framework/RHI/Public/RHIDevice.h"
 #include "Framework/RHI/Public/RHIPipelineLayout.h"
@@ -102,7 +100,7 @@ namespace ShadowEngine
 
         if (!EnvironmentCubeMap.IsReady())
         {
-            const GlobalTextureSetting::Setting Sky = ConfigManager::Get().GetGlobalTextureSetting();
+            const GlobalTextureSetting::Setting& Sky = FrameSky;
             if (Sky.Source == GlobalTextureSetting::SkySource::Hdr)
             {
                 const TextureAsset* Environment = Assets->ResolveTexture(Assets->GetEnvironmentMap());
@@ -163,7 +161,7 @@ namespace ShadowEngine
             return false;
         }
 
-        if (UIManager::Get().GetState().Post.bTAA)
+        if (FrameInterface.Post.bTAA)
         {
             ProjectionJitterX = Halton(FrameIndex, 2) - 0.5F;
             ProjectionJitterY = Halton(FrameIndex, 3) - 0.5F;
@@ -189,6 +187,7 @@ namespace ShadowEngine
                 SceneProxy.DirectLights,
                 VisiblePointLights,
                 VisibleAreaLights,
+                FrameInterface.Light.ShadowNormalBias,
                 &Error))
         {
             Log::Error("{}", Error);

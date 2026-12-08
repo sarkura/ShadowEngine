@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Framework/Asset/Public/Asset.h"
-#include "Framework/Asset/Public/Description.h"
+#include "Framework/AssetCore/Public/Description.h"
 
 #include <memory>
 #include <string>

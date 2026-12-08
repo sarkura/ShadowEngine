@@ -21,7 +21,7 @@ namespace ShadowEngine
     {
         public:
             bool Ensure(RHIDevice& Device, ShaderManager& Shaders, std::string* ErrorMessage = nullptr);
-            void Draw(RHICommandList& Commands, RHITexture& Target);
+            void Draw(RHICommandList& Commands, RHITexture& Target, bool bActive);
 
         private:
             struct FontTexture

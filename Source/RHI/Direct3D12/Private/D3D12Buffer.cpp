@@ -173,6 +173,54 @@ namespace ShadowEngine
         std::memset(MappedData, 0, InSize);
         Size = InSize;
         Stride = InStride;
+        State = D3D12_RESOURCE_STATE_GENERIC_READ;
+        return true;
+    }
+
+    bool D3D12Buffer::InitializeStorage(
+        ID3D12Device* Device,
+        uint32 InSize,
+        uint32 InStride,
+        std::string* ErrorMessage)
+    {
+        if (InSize == 0)
+        {
+            SetErrorMessage(ErrorMessage, "Storage buffer is empty");
+            return false;
+        }
+
+        D3D12_HEAP_PROPERTIES HeapProperties{};
+        HeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
+        HeapProperties.CreationNodeMask = 1;
+        HeapProperties.VisibleNodeMask = 1;
+
+        D3D12_RESOURCE_DESC ResourceDesc{};
+        ResourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        ResourceDesc.Width = InSize;
+        ResourceDesc.Height = 1;
+        ResourceDesc.DepthOrArraySize = 1;
+        ResourceDesc.MipLevels = 1;
+        ResourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+        ResourceDesc.SampleDesc.Count = 1;
+        ResourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        ResourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+        const HRESULT Result = Device->CreateCommittedResource(
+            &HeapProperties,
+            D3D12_HEAP_FLAG_NONE,
+            &ResourceDesc,
+            D3D12_RESOURCE_STATE_COMMON,
+            nullptr,
+            IID_PPV_ARGS(Resource.GetAddressOf()));
+        if (FAILED(Result))
+        {
+            SetErrorMessage(ErrorMessage, "CreateCommittedResource failed: " + FormatHResult(Result));
+            return false;
+        }
+
+        Size = InSize;
+        Stride = InStride;
+        State = D3D12_RESOURCE_STATE_COMMON;
         return true;
     }
 
@@ -282,6 +330,16 @@ namespace ShadowEngine
     ID3D12Resource* D3D12Buffer::GetResource() const
     {
         return Resource.Get();
+    }
+
+    D3D12_RESOURCE_STATES D3D12Buffer::GetState() const
+    {
+        return State;
+    }
+
+    void D3D12Buffer::SetState(D3D12_RESOURCE_STATES NewState)
+    {
+        State = NewState;
     }
 
     D3D12_VERTEX_BUFFER_VIEW D3D12Buffer::GetVertexBufferView() const

@@ -3,8 +3,6 @@
 #include "Framework/Render/Public/SkyBackground.h"
 
 #include "Framework/Common/Public/Log.h"
-#include "Framework/Config/Public/ConfigManager.h"
-#include "Framework/UI/Public/UIManager.h"
 #include "Framework/RHI/Public/RHIBuffer.h"
 #include "Framework/RHI/Public/RHICommandList.h"
 #include "Framework/RHI/Public/RHIPipeline.h"
@@ -59,7 +57,7 @@ namespace ShadowEngine
     {
         static_assert(sizeof(GpuSkyConstants) == 512);
         static_assert(sizeof(GpuSkyConstants) <= 512);
-        if (!UIManager::Get().GetState().Light.bSkyBackground)
+        if (!Context.InterfaceState.Light.bSkyBackground)
         {
             return true;
         }
@@ -74,7 +72,7 @@ namespace ShadowEngine
         const float Height = static_cast<float>(Context.SwapChain->GetHeight());
         const float Aspect = Height > 0.0F ? Width / Height : 1.0F;
         const Mat4 View = Context.View->ViewMatrix();
-        Mat4 Projection = GLMAdapter::PerspectiveRH_ZO(GLMAdapter::Radians(45.0F), Aspect, 0.1F, 100.0F);
+        Mat4 Projection = Camera::Projection(Aspect);
         ApplyProjectionJitter(Projection, Context.ProjectionJitterX, Context.ProjectionJitterY, Width, Height);
         const Mat4 InverseViewProjection = GLMAdapter::Inverse(Projection * View);
         const Vec3 CameraPosition = Context.View->GetPosition();
@@ -86,10 +84,10 @@ namespace ShadowEngine
         Constants.CameraPosition[2] = CameraPosition.z;
         Constants.Viewport[0] = Width;
         Constants.Viewport[1] = Height;
-        Constants.Viewport[2] = Height > 0.0F ? 1.5F * GLMAdapter::Radians(45.0F) / Height : 0.0F;
+        Constants.Viewport[2] = Height > 0.0F ? 1.5F * GLMAdapter::Radians(Camera::VerticalFieldOfView) / Height : 0.0F;
         Constants.Environment = Context.EnvironmentDescriptor;
         Constants.Sampler = Context.EnvironmentSampler;
-        const GlobalTextureSetting::Setting Sky = ConfigManager::Get().GetGlobalTextureSetting();
+        const GlobalTextureSetting::Setting& Sky = Context.Sky;
         if (Sky.Source == GlobalTextureSetting::SkySource::Procedural)
         {
             Constants.Procedural = 1;

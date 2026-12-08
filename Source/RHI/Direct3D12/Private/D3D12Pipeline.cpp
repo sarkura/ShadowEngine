@@ -361,7 +361,7 @@ namespace ShadowEngine
         MeshResourceRoot = static_cast<uint32>(Parameters.size());
         if (bUseMeshResources)
         {
-            for (UINT Register = 0; Register < 4; ++Register)
+            for (UINT Register = 0; Register < 5; ++Register)
             {
                 D3D12_ROOT_PARAMETER Parameter{};
                 Parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;

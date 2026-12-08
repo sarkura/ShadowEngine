@@ -10,7 +10,6 @@
 #include "Framework/RHI/Public/RHISampler.h"
 #include "Framework/RHI/Public/RHITexture.h"
 #include "Framework/Shader/Public/ShaderManager.h"
-#include "Framework/UI/Public/UIManager.h"
 
 #include "ThirdPartyAdapter/UI/Public/ImGuiAdapter.h"
 
@@ -273,9 +272,9 @@ namespace ShadowEngine
         return true;
     }
 
-    void UIRender::Draw(RHICommandList& Commands, RHITexture& Target)
+    void UIRender::Draw(RHICommandList& Commands, RHITexture& Target, bool bActive)
     {
-        if (!UIManager::Get().IsActive() || Device == nullptr || Pipeline == nullptr || ConstantBuffer == nullptr ||
+        if (!bActive || Device == nullptr || Pipeline == nullptr || ConstantBuffer == nullptr ||
             LinearSampler == nullptr || PointSampler == nullptr || !ImGuiAdapter::HasContext())
         {
             return;

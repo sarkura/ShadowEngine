@@ -16,6 +16,19 @@ namespace ShadowEngine
             [[nodiscard]] Mat4 ViewMatrix() const;
             [[nodiscard]] Vec3 GetPosition() const;
 
+            static constexpr float VerticalFieldOfView = 45.0F;
+            static constexpr float NearPlane = 0.1F;
+            static constexpr float FarPlane = 100.0F;
+
+            [[nodiscard]] static Mat4 Projection(float Aspect)
+            {
+                return GLMAdapter::PerspectiveRH_ZO(
+                    GLMAdapter::Radians(VerticalFieldOfView),
+                    Aspect,
+                    NearPlane,
+                    FarPlane);
+            }
+
         private:
             [[nodiscard]] Vec3 ForwardDirection() const;
 

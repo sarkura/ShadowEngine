@@ -1,9 +1,12 @@
 #include "MeshletCommon.slang"
+#include "InstanceCommon.slang"
 
 struct PositionOutput
 {
     float4 Position : SV_Position;
 };
+
+StructuredBuffer<GpuInstance> Instances : register(t4);
 
 cbuffer SceneConstants : register(b0)
 {
@@ -20,8 +23,10 @@ void MeshMain(
     out vertices PositionOutput Vertices[64],
     out indices uint3 Triangles[124])
 {
+    const GpuInstance DrawInstance = Instances[GroupId.y];
+    const float4x4 DrawWorld = DrawInstance.World;
     const GpuMeshlet Meshlet = MeshletRecords[GroupId.x];
-    const bool bVisible = MeshletVisible(ViewProjection, World, Meshlet);
+    const bool bVisible = MeshletVisible(ViewProjection, DrawWorld, Meshlet);
     uint VertexCount = 0;
     uint TriangleCount = 0;
     if (bVisible)
@@ -35,7 +40,7 @@ void MeshMain(
     {
         const MeshVertexData Input = LoadMeshVertex(MeshletVertexIds[Meshlet.VertexOffset + GroupThread]);
         PositionOutput Output;
-        Output.Position = mul(ViewProjection, mul(World, float4(Input.Position, 1.0)));
+        Output.Position = mul(ViewProjection, mul(DrawWorld, float4(Input.Position, 1.0)));
         Vertices[GroupThread] = Output;
     }
 

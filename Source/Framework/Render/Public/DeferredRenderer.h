@@ -28,6 +28,11 @@ namespace ShadowEngine
                 return true;
             }
 
+            bool UsesGBuffer() const override
+            {
+                return true;
+            }
+
             ERHIFormat GetSceneColorFormat() const override
             {
                 return ERHIFormat::R16G16B16A16_Float;

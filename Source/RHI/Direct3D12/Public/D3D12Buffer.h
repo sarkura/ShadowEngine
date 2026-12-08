@@ -34,6 +34,12 @@ namespace ShadowEngine
                 uint32 InStride,
                 std::string* ErrorMessage = nullptr);
 
+            bool InitializeStorage(
+                ID3D12Device* Device,
+                uint32 InSize,
+                uint32 InStride,
+                std::string* ErrorMessage = nullptr);
+
             bool InitializeIndirect(
                 ID3D12Device* Device,
                 const RHIBufferDesc& Desc,
@@ -48,6 +54,8 @@ namespace ShadowEngine
             [[nodiscard]] D3D12_INDEX_BUFFER_VIEW GetIndexBufferView() const;
             [[nodiscard]] D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress() const;
             [[nodiscard]] ID3D12Resource* GetResource() const;
+            [[nodiscard]] D3D12_RESOURCE_STATES GetState() const;
+            void SetState(D3D12_RESOURCE_STATES NewState);
 
         private:
             bool CreateUploadBuffer(
@@ -60,5 +68,6 @@ namespace ShadowEngine
             uint32 Size = 0;
             uint32 Stride = 0;
             DXGI_FORMAT IndexFormat = DXGI_FORMAT_R16_UINT;
+            D3D12_RESOURCE_STATES State = D3D12_RESOURCE_STATE_GENERIC_READ;
     };
 }

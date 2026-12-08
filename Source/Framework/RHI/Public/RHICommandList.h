@@ -62,11 +62,26 @@ namespace ShadowEngine
             virtual void DrawIndexed(uint32 IndexCount, uint32 FirstIndex = 0, int32 VertexOffset = 0) = 0;
             virtual void ExecuteIndirect(RHIBuffer& Arguments, uint32 CommandCount) = 0;
             virtual void Dispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) = 0;
+            virtual void BarrierUnorderedAccess(RHIBuffer& Buffer) = 0;
+            virtual void UseBufferAsUnorderedAccess(RHIBuffer& Buffer) = 0;
+            virtual void UseBufferAsShaderResource(RHIBuffer& Buffer) = 0;
+            virtual void UseBufferAsIndirectArgument(RHIBuffer& Buffer) = 0;
             virtual void DrawMeshlets(
                 RHIBuffer& Vertices,
                 RHIBuffer& VertexIds,
                 RHIBuffer& PrimitiveIndices,
                 RHIBuffer& Meshlets,
+                RHIBuffer& Instances,
+                uint32 InstanceByteOffset,
                 uint32 MeshletCount) = 0;
+            virtual void DrawMeshletsIndirect(
+                RHIBuffer& Vertices,
+                RHIBuffer& VertexIds,
+                RHIBuffer& PrimitiveIndices,
+                RHIBuffer& Meshlets,
+                RHIBuffer& Instances,
+                uint32 InstanceByteOffset,
+                RHIBuffer& Arguments,
+                uint32 ArgumentOffset) = 0;
     };
 }

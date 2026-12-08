@@ -4,7 +4,6 @@
 #include "Framework/Asset/Public/AssetManager.h"
 #include "Framework/Asset/Public/MeshAsset.h"
 #include "Framework/Common/Public/Log.h"
-#include "Framework/UI/Public/UIManager.h"
 #include "Framework/RHI/Public/RHIBuffer.h"
 #include "Framework/RHI/Public/RHICommandList.h"
 #include "Framework/RHI/Public/RHIDefinitions.h"
@@ -12,6 +11,7 @@
 #include "Framework/RHI/Public/RHIPipeline.h"
 #include "Framework/RHI/Public/RHISampler.h"
 #include "Framework/RHI/Public/RHITexture.h"
+#include "Framework/Render/Public/InstanceScene.h"
 #include "Framework/Shader/Public/ShaderManager.h"
 
 #include <algorithm>
@@ -51,23 +51,6 @@ namespace ShadowEngine
         {
             float ViewProjection[16];
             float World[16];
-        };
-
-        struct ShadowDraw
-        {
-            const MeshBatch* Batch = nullptr;
-            float ViewProjection[16] = {};
-            float World[16] = {};
-            float NormalMatrix[16] = {};
-            RHITexture* Target = nullptr;
-            RHIPipeline* Pipeline = nullptr;
-            float ViewportX = 0.0F;
-            float ViewportY = 0.0F;
-            float ViewportW = 0.0F;
-            float ViewportH = 0.0F;
-            bool bBegin = false;
-            bool bViewport = false;
-            bool bClip = false;
         };
 
         struct ViewBox
@@ -167,18 +150,6 @@ namespace ShadowEngine
                 }
             }
             return true;
-        }
-
-        void AddClear(
-            std::vector<ShadowDraw>& Draws,
-            RHITexture& Target,
-            RHIPipeline& Pipeline)
-        {
-            ShadowDraw Draw;
-            Draw.Target = &Target;
-            Draw.Pipeline = &Pipeline;
-            Draw.bBegin = true;
-            Draws.push_back(Draw);
         }
 
         const Vec3 FaceForward[PointFaceCount] = {
@@ -605,6 +576,7 @@ namespace ShadowEngine
         const std::vector<DirectLightRenderProxy>& DirectLights,
         const std::vector<PointLightRenderProxy>& PointLights,
         const std::vector<AreaLightRenderProxy>& AreaLights,
+        float ShadowNormalBias,
         std::string* ErrorMessage)
     {
         if (!bReady)
@@ -653,10 +625,9 @@ namespace ShadowEngine
         }
         std::fill(PagePixels.begin(), PagePixels.end(), static_cast<uint8>(0));
 
-        const UIManager::LightState LightSettings = UIManager::Get().GetState().Light;
         Binding = {};
         Binding.Settings[0] = static_cast<float>(LevelCount);
-        Binding.Settings[1] = LightSettings.ShadowNormalBias;
+        Binding.Settings[1] = ShadowNormalBias;
         Binding.Settings[2] = static_cast<float>(DirectionalLevelCount);
         Binding.Settings[3] = static_cast<float>(DirectLights.size());
         Binding.VirtualInfo[0] = static_cast<float>(PagesPerAxis);
@@ -1103,7 +1074,7 @@ namespace ShadowEngine
         if (!Pages.empty())
         {
             const float WorldTexel = LevelWorldSize[0] / static_cast<float>(PagesPerAxis * PageSize);
-            Binding.Settings[1] = std::max(WorldTexel * 3.0F, LightSettings.ShadowNormalBias);
+            Binding.Settings[1] = std::max(WorldTexel * 3.0F, ShadowNormalBias);
             Binding.DirectMap = AtlasDescriptor;
             Binding.PageTable = PageDescriptor;
             Binding.PageSampler = PageSamplerDescriptor;
@@ -1115,7 +1086,8 @@ namespace ShadowEngine
     bool VirtualShadows::Record(
         RHICommandList& Commands,
         const std::vector<MeshBatch>&,
-        const std::vector<MeshRenderProxy>&)
+        const std::vector<MeshRenderProxy>&,
+        InstanceScene& Instances)
     {
         if (!bReady || ConstantBuffer == nullptr || PageTable == nullptr)
         {
@@ -1129,16 +1101,23 @@ namespace ShadowEngine
             return false;
         }
 
-        std::vector<ShadowDraw> Draws;
+        struct PageCommand
+        {
+            float ViewProjection[16] = {};
+            float X = 0.0F;
+            float Y = 0.0F;
+            uint32 SharedSlot = 0;
+        };
+
+        std::vector<PageCommand> PageCommands;
         if (bDirectActive && Atlas != nullptr && DirectionalPipeline != nullptr && DirectionalTwoSidedPipeline != nullptr)
         {
-            AddClear(Draws, *Atlas, *DirectionalPipeline);
+            PageCommands.reserve(Pages.size());
             for (const VirtualPage& Page : Pages)
             {
-                float ViewProjection[16];
-                const float OriginX = static_cast<float>((Page.Physical % PhysicalPagesX) * PageSize);
-                const float OriginY = static_cast<float>((Page.Physical / PhysicalPagesX) * PageSize);
-                bool bFirst = true;
+                PageCommand Command;
+                Command.X = static_cast<float>((Page.Physical % PhysicalPagesX) * PageSize);
+                Command.Y = static_cast<float>((Page.Physical / PhysicalPagesX) * PageSize);
                 if (Page.Level < DirectionalLevelCount)
                 {
                     const uint32 SetIndex = Page.Level / ClipLevelCount;
@@ -1152,194 +1131,136 @@ namespace ShadowEngine
                         Page.MaxY,
                         Set.Levels[Cascade].Near,
                         Set.Levels[Cascade].Far) * ViewMatrix;
-                    std::memcpy(ViewProjection, GLMAdapter::ValuePtr(Clip), sizeof(ViewProjection));
-                    for (const CasterBound& Bound : Set.Bounds)
-                    {
-                        if (Bound.Batch == nullptr || Bound.MaxX < Page.MinX || Bound.MinX > Page.MaxX || Bound.MaxY < Page.MinY ||
-                            Bound.MinY > Page.MaxY)
-                        {
-                            continue;
-                        }
-
-                        RHIPipeline* Pipeline = Bound.bTwoSided ? DirectionalTwoSidedPipeline.get() : DirectionalPipeline.get();
-                        if (Bound.Batch->Surface == EMaterialSurface::Cutout)
-                        {
-                            Pipeline = Bound.Batch->DirectionalShadowPipeline.get();
-                            if (Pipeline == nullptr)
-                            {
-                                Log::Error("Cutout shadow pipeline is missing");
-                                return false;
-                            }
-                        }
-
-                        ShadowDraw Draw;
-                        Draw.Batch = Bound.Batch;
-                        std::memcpy(Draw.ViewProjection, ViewProjection, sizeof(Draw.ViewProjection));
-                        std::memcpy(Draw.World, Bound.World, sizeof(Draw.World));
-                        std::memcpy(Draw.NormalMatrix, Bound.NormalMatrix, sizeof(Draw.NormalMatrix));
-                        Draw.Target = Atlas.get();
-                        Draw.Pipeline = Pipeline;
-                        Draw.ViewportX = OriginX;
-                        Draw.ViewportY = OriginY;
-                        Draw.ViewportW = static_cast<float>(PageSize);
-                        Draw.ViewportH = static_cast<float>(PageSize);
-                        Draw.bBegin = false;
-                        Draw.bViewport = bFirst;
-                        Draw.bClip = Bound.Batch->Surface == EMaterialSurface::Cutout;
-                        Draws.push_back(Draw);
-                        bFirst = false;
-                    }
-                    continue;
-                }
-
-                std::memcpy(ViewProjection, Page.DrawClip, sizeof(ViewProjection));
-                Vec3 Eye(0.0F);
-                float FarPlane = PointShadowNear + 0.1F;
-                float TanHalf = 1.0F;
-                Mat4 FaceView(1.0F);
-                if (Page.Level < AreaLevelBase)
-                {
-                    const uint32 PointSlot = (Page.Level - DirectionalLevelCount) / PointFaceCount;
-                    const uint32 Face = (Page.Level - DirectionalLevelCount) % PointFaceCount;
-                    const PointLightRenderProxy& Point = ActivePoints[PointSlot];
-                    Eye = Vec3(Point.Position[0], Point.Position[1], Point.Position[2]);
-                    FarPlane = std::max(Point.Radius, PointShadowNear + 0.1F);
-                    FaceView = GLMAdapter::LookAtRH(Eye, Eye + FaceForward[Face], FaceUp[Face]);
+                    std::memcpy(Command.ViewProjection, GLMAdapter::ValuePtr(Clip), sizeof(Command.ViewProjection));
                 }
                 else
                 {
-                    const AreaLightRenderProxy& Area = ActiveAreas[Page.Level - AreaLevelBase];
-                    Eye = Vec3(Area.Position[0], Area.Position[1], Area.Position[2]);
-                    FarPlane = AreaShadowFar(Area);
-                    TanHalf = AreaShadowTanHalf;
-                    const Vec3 Forward(Area.Direction[0], Area.Direction[1], Area.Direction[2]);
-                    const Vec3 Up(Area.Tangent[0], Area.Tangent[1], Area.Tangent[2]);
-                    FaceView = GLMAdapter::LookAtRH(Eye, Eye + Forward, Up);
+                    std::memcpy(Command.ViewProjection, Page.DrawClip, sizeof(Command.ViewProjection));
                 }
-                for (const WorldCaster& Bound : WorldCasters)
-                {
-                    float U0 = 0.0F;
-                    float V0 = 0.0F;
-                    float U1 = 0.0F;
-                    float V1 = 0.0F;
-                    const bool bInside = ContainsLight(Eye, Bound.Min, Bound.Max);
-                    if (!bInside && !FaceUvBounds(FaceView, Bound.Min, Bound.Max, FarPlane, TanHalf, U0, V0, U1, V1))
-                    {
-                        continue;
-                    }
-                    if (!bInside && (U1 < Page.MinX || U0 > Page.MaxX || V1 < Page.MinY || V0 > Page.MaxY))
-                    {
-                        continue;
-                    }
-
-                    RHIPipeline* Pipeline = Bound.bTwoSided ? DirectionalTwoSidedPipeline.get() : DirectionalPipeline.get();
-                    if (Bound.Batch->Surface == EMaterialSurface::Cutout)
-                    {
-                        Pipeline = Bound.Batch->DirectionalShadowPipeline.get();
-                        if (Pipeline == nullptr)
-                        {
-                            Log::Error("Cutout shadow pipeline is missing");
-                            return false;
-                        }
-                    }
-
-                    ShadowDraw Draw;
-                    Draw.Batch = Bound.Batch;
-                    std::memcpy(Draw.ViewProjection, ViewProjection, sizeof(Draw.ViewProjection));
-                    std::memcpy(Draw.World, Bound.World, sizeof(Draw.World));
-                    std::memcpy(Draw.NormalMatrix, Bound.NormalMatrix, sizeof(Draw.NormalMatrix));
-                    Draw.Target = Atlas.get();
-                    Draw.Pipeline = Pipeline;
-                    Draw.ViewportX = OriginX;
-                    Draw.ViewportY = OriginY;
-                    Draw.ViewportW = static_cast<float>(PageSize);
-                    Draw.ViewportH = static_cast<float>(PageSize);
-                    Draw.bBegin = false;
-                    Draw.bViewport = bFirst;
-                    Draw.bClip = Bound.Batch->Surface == EMaterialSurface::Cutout;
-                    Draws.push_back(Draw);
-                    bFirst = false;
-                }
+                PageCommands.push_back(Command);
             }
         }
 
-        if (Draws.size() > ShadowConstantSlots)
+        const std::vector<InstanceGroup>& Groups = Instances.GetGroups();
+        uint32 NextSlot = 0;
+        for (PageCommand& Command : PageCommands)
         {
-            Log::Error("Shadow constant buffer is full");
+            Command.SharedSlot = NextSlot++;
+        }
+        std::vector<uint32> CutoutSlots(PageCommands.size() * Groups.size(), 0xffffffffu);
+        for (size_t PageIndex = 0; PageIndex < PageCommands.size(); ++PageIndex)
+        {
+            for (size_t GroupIndex = 0; GroupIndex < Groups.size(); ++GroupIndex)
+            {
+                const InstanceGroup& Group = Groups[GroupIndex];
+                if (Group.Batch == nullptr || Group.Surface != EMaterialSurface::Cutout)
+                {
+                    continue;
+                }
+                CutoutSlots[PageIndex * Groups.size() + GroupIndex] = NextSlot++;
+            }
+        }
+
+        if (NextSlot > ConstantCapacity)
+        {
+            if (ShadowDevice == nullptr)
+            {
+                Log::Error("Shadow constant buffer is full");
+                return false;
+            }
+            std::string GrowError;
+            std::unique_ptr<RHIBuffer> Grown = ShadowDevice->CreateConstantBuffer(NextSlot * ShadowConstantStride, &GrowError);
+            if (Grown == nullptr)
+            {
+                Log::Error("{}", GrowError);
+                return false;
+            }
+            ConstantBuffer = std::move(Grown);
+            ConstantCapacity = NextSlot;
+        }
+
+        if (PageCommands.size() + 1 > 4096)
+        {
+            Log::Error("Shadow page cull constants are full");
             return false;
         }
 
-        std::vector<uint8> Constants(Draws.size() * ShadowConstantStride);
-        for (size_t Index = 0; Index < Draws.size(); ++Index)
+        std::vector<uint8> Constants(static_cast<size_t>(NextSlot) * ShadowConstantStride);
+        for (size_t PageIndex = 0; PageIndex < PageCommands.size(); ++PageIndex)
         {
-            uint8* Destination = Constants.data() + Index * ShadowConstantStride;
-            const ShadowDraw& Draw = Draws[Index];
-            if (Draw.Batch == nullptr)
+            const PageCommand& Command = PageCommands[PageIndex];
+            std::memcpy(Constants.data() + static_cast<size_t>(Command.SharedSlot) * ShadowConstantStride, Command.ViewProjection, sizeof(Command.ViewProjection));
+            for (size_t GroupIndex = 0; GroupIndex < Groups.size(); ++GroupIndex)
             {
-                continue;
-            }
-            if (Draw.bClip)
-            {
-                if (Draw.Batch->ShadowMaterial.size() != ShadowConstantStride)
+                const uint32 Slot = CutoutSlots[PageIndex * Groups.size() + GroupIndex];
+                if (Slot == 0xffffffffu)
+                {
+                    continue;
+                }
+                const MeshBatch* Batch = Groups[GroupIndex].Batch;
+                if (Batch->ShadowMaterial.size() != ShadowConstantStride)
                 {
                     Log::Error("Cutout shadow constants are missing");
                     return false;
                 }
-                std::memcpy(Destination, Draw.Batch->ShadowMaterial.data(), ShadowConstantStride);
-                std::memcpy(Destination, Draw.ViewProjection, sizeof(Draw.ViewProjection));
-                std::memcpy(Destination + 64, Draw.World, sizeof(Draw.World));
-                std::memcpy(Destination + 128, Draw.NormalMatrix, sizeof(Draw.NormalMatrix));
-            }
-            else
-            {
-                std::memcpy(Destination, Draw.ViewProjection, sizeof(Draw.ViewProjection));
-                std::memcpy(Destination + 64, Draw.World, sizeof(Draw.World));
+                uint8* Destination = Constants.data() + static_cast<size_t>(Slot) * ShadowConstantStride;
+                std::memcpy(Destination, Batch->ShadowMaterial.data(), ShadowConstantStride);
+                std::memcpy(Destination, Command.ViewProjection, sizeof(Command.ViewProjection));
             }
         }
-        if (!Draws.empty() && !ConstantBuffer->Update(0, Constants))
+        if (!PageCommands.empty() && !ConstantBuffer->Update(0, Constants))
         {
             Log::Error("Failed to write shadow constants");
             return false;
         }
 
-        RHITexture* OpenTarget = nullptr;
-        for (size_t Index = 0; Index < Draws.size(); ++Index)
+        if (!PageCommands.empty())
         {
-            const ShadowDraw& Draw = Draws[Index];
-            if (Draw.bBegin)
+            Commands.BeginDepthPass(*Atlas, true, 0);
+            for (size_t PageIndex = 0; PageIndex < PageCommands.size(); ++PageIndex)
             {
-                if (OpenTarget != nullptr && OpenTarget != Draw.Target)
+                const PageCommand& Command = PageCommands[PageIndex];
+                float Planes[6][4];
+                InstanceScene::BuildPlanes(Command.ViewProjection, Planes);
+                if (!Instances.Cull(Commands, Planes, static_cast<uint32>(PageIndex) + 1, nullptr))
                 {
-                    Commands.UseAsShaderResource(*OpenTarget);
+                    Commands.EndRenderPass();
+                    return false;
                 }
-                Commands.BeginDepthPass(*Draw.Target, true, 0);
-                OpenTarget = Draw.Target;
-            }
-            if (Draw.bViewport)
-            {
-                Commands.SetViewport({Draw.ViewportX, Draw.ViewportY, Draw.ViewportW, Draw.ViewportH, 0.0F, 1.0F});
-                Commands.SetScissor({
-                    static_cast<int32>(Draw.ViewportX),
-                    static_cast<int32>(Draw.ViewportY),
-                    static_cast<int32>(Draw.ViewportX + Draw.ViewportW),
-                    static_cast<int32>(Draw.ViewportY + Draw.ViewportH)});
-            }
-            if (Draw.Batch == nullptr || Draw.Pipeline == nullptr)
-            {
-                continue;
-            }
 
-            DrawMeshBatch(
-                Commands,
-                *Draw.Batch,
-                *Draw.Pipeline,
-                *ConstantBuffer,
-                static_cast<uint32>(Index) * ShadowConstantStride);
-        }
-        if (OpenTarget != nullptr)
-        {
+                Commands.SetViewport({Command.X, Command.Y, static_cast<float>(PageSize), static_cast<float>(PageSize), 0.0F, 1.0F});
+                Commands.SetScissor({
+                    static_cast<int32>(Command.X),
+                    static_cast<int32>(Command.Y),
+                    static_cast<int32>(Command.X) + static_cast<int32>(PageSize),
+                    static_cast<int32>(Command.Y) + static_cast<int32>(PageSize)});
+                for (uint32 GroupIndex = 0; GroupIndex < static_cast<uint32>(Groups.size()); ++GroupIndex)
+                {
+                    const InstanceGroup& Group = Groups[GroupIndex];
+                    if (Group.Batch == nullptr || Group.Surface == EMaterialSurface::Translucent)
+                    {
+                        continue;
+                    }
+
+                    RHIPipeline* Pipeline = Group.bTwoSided ? DirectionalTwoSidedPipeline.get() : DirectionalPipeline.get();
+                    uint32 Slot = Command.SharedSlot;
+                    if (Group.Surface == EMaterialSurface::Cutout)
+                    {
+                        Pipeline = Group.Batch->DirectionalShadowPipeline.get();
+                        Slot = CutoutSlots[PageIndex * Groups.size() + GroupIndex];
+                        if (Pipeline == nullptr || Slot == 0xffffffffu)
+                        {
+                            Log::Error("Cutout shadow pipeline is missing");
+                            Commands.EndRenderPass();
+                            return false;
+                        }
+                    }
+
+                    Instances.Draw(Commands, GroupIndex, *Pipeline, *ConstantBuffer, Slot * ShadowConstantStride);
+                }
+            }
             Commands.EndRenderPass();
-            Commands.UseAsShaderResource(*OpenTarget);
+            Commands.UseAsShaderResource(*Atlas);
         }
         return true;
     }

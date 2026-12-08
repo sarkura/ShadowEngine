@@ -30,12 +30,14 @@ namespace ShadowEngine
                 const std::vector<DirectLightRenderProxy>& DirectLights,
                 const std::vector<PointLightRenderProxy>& PointLights,
                 const std::vector<AreaLightRenderProxy>& AreaLights,
+                float ShadowNormalBias,
                 std::string* ErrorMessage) override;
 
             bool Record(
                 RHICommandList& Commands,
                 const std::vector<MeshBatch>& Batches,
-                const std::vector<MeshRenderProxy>& Casters) override;
+                const std::vector<MeshRenderProxy>& Casters,
+                InstanceScene& Instances) override;
 
             [[nodiscard]] const ForwardShadowBinding& GetBinding() const override
             {
@@ -133,6 +135,7 @@ namespace ShadowEngine
             uint32 PageTableHeight = 0;
             uint32 PhysicalPagesY = 16;
             uint32 PhysicalPageCapacity = 256;
+            uint32 ConstantCapacity = 4096;
             uint32 DirectionalLevelCount = 0;
             uint32 AreaLevelBase = 0;
             std::string ShadowPageWarning;

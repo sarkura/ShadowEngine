@@ -105,8 +105,8 @@ add_library(ThirdPartyAdapter STATIC ${SHADOW_THIRDPARTY_ADAPTER_SOURCES})
 target_link_libraries(ThirdPartyAdapter
     PUBLIC
     Interface
-    ImGui
     PRIVATE
+    ImGui
     GLM
     RapidJSON
     Stb
@@ -190,6 +190,8 @@ target_link_libraries(Framework
     Interface
     ThirdPartyAdapter
     CookedAsset
+    PRIVATE
+    ImGui
 )
 
 # ------------------------------------------------------------------------------

@@ -48,6 +48,13 @@ namespace ShadowEngine
         uint32 StartInstanceLocation = 0;
     };
 
+    struct RHIDispatchMeshArguments
+    {
+        uint32 ThreadGroupCountX = 0;
+        uint32 ThreadGroupCountY = 0;
+        uint32 ThreadGroupCountZ = 1;
+    };
+
     struct RHITextureMipDesc
     {
         uint32 Width = 0;

@@ -3,7 +3,7 @@
 #include "Framework/Common/Public/Log.h"
 #include "Framework/Engine/Public/EngineModules.h"
 #include "Framework/Shader/Public/IShaderCompiler.h"
-#include "Framework/Shader/Public/ShaderReflection.h"
+#include "Framework/RHI/Public/ShaderReflection.h"
 #include "ThirdPartyAdapter/Shader/Public/SlangAdapter.h"
 
 #include <filesystem>

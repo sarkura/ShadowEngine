@@ -8,6 +8,7 @@
 
 namespace ShadowEngine
 {
+    class D3D12Buffer;
     class D3D12Pipeline;
     class D3D12Texture;
 
@@ -49,12 +50,27 @@ namespace ShadowEngine
             void DrawIndexed(uint32 IndexCount, uint32 FirstIndex = 0, int32 VertexOffset = 0) override;
             void ExecuteIndirect(RHIBuffer& Arguments, uint32 CommandCount) override;
             void Dispatch(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) override;
+            void BarrierUnorderedAccess(RHIBuffer& Buffer) override;
+            void UseBufferAsUnorderedAccess(RHIBuffer& Buffer) override;
+            void UseBufferAsShaderResource(RHIBuffer& Buffer) override;
+            void UseBufferAsIndirectArgument(RHIBuffer& Buffer) override;
             void DrawMeshlets(
                 RHIBuffer& Vertices,
                 RHIBuffer& VertexIds,
                 RHIBuffer& PrimitiveIndices,
                 RHIBuffer& Meshlets,
+                RHIBuffer& Instances,
+                uint32 InstanceByteOffset,
                 uint32 MeshletCount) override;
+            void DrawMeshletsIndirect(
+                RHIBuffer& Vertices,
+                RHIBuffer& VertexIds,
+                RHIBuffer& PrimitiveIndices,
+                RHIBuffer& Meshlets,
+                RHIBuffer& Instances,
+                uint32 InstanceByteOffset,
+                RHIBuffer& Arguments,
+                uint32 ArgumentOffset) override;
 
             [[nodiscard]] ID3D12GraphicsCommandList* GetHandle() const;
 
@@ -65,6 +81,16 @@ namespace ShadowEngine
             ComPtr<ID3D12GraphicsCommandList> CommandList;
             ComPtr<ID3D12GraphicsCommandList6> MeshCommands;
             ComPtr<ID3D12CommandSignature> CommandSignature;
+            ComPtr<ID3D12CommandSignature> MeshCommandSignature;
+
+            void BindMeshResources(
+                RHIBuffer& Vertices,
+                RHIBuffer& VertexIds,
+                RHIBuffer& PrimitiveIndices,
+                RHIBuffer& Meshlets,
+                RHIBuffer& Instances,
+                uint32 InstanceByteOffset);
+            void Transition(D3D12Buffer& Buffer, D3D12_RESOURCE_STATES NewState);
             D3D12Pipeline* CurrentPipeline = nullptr;
             ComPtr<ID3D12Resource> TextureUpload;
             ID3D12Device* D3DDevice = nullptr;

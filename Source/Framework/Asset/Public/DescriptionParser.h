@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Framework/Asset/Public/Description.h"
+#include "Framework/AssetCore/Public/Description.h"
 
 #include <filesystem>
 #include <string>

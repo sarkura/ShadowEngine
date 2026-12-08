@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Framework/Common/Public/NonCopyable.h"
+#include "Framework/Config/Public/ConfigSetting.h"
+#include "Framework/UI/Public/UIManager.h"
 #include "Framework/Render/Public/Camera.h"
 #include "Framework/Render/Public/CloudBinding.h"
 #include "Framework/Render/Public/ShadowTechnique.h"
@@ -65,9 +67,13 @@ namespace ShadowEngine
         uint32 GBufferCDescriptor = 0xffffffff;
         uint32 GBufferDepthDescriptor = 0xffffffff;
         uint32 GBufferSampler = 0xffffffff;
+        class InstanceScene* Instances = nullptr;
         class PostProcess* Post = nullptr;
         class UIRender* Interface = nullptr;
         float FrameDeltaTime = 0.0F;
+        UIManager::State InterfaceState;
+        GlobalTextureSetting::Setting Sky;
+        bool bInterfaceActive = false;
         float ProjectionJitterX = 0.0F;
         float ProjectionJitterY = 0.0F;
         const float* PreviousViewProjection = nullptr;

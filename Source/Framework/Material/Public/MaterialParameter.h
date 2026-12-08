@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Framework/Asset/Public/Description.h"
+#include "Framework/AssetCore/Public/Description.h"
 #include "Framework/Material/Public/MaterialParameterBlock.h"
 #include "Framework/Material/Public/MaterialParameterLayout.h"
-#include "Framework/Shader/Public/ShaderReflection.h"
+#include "Framework/RHI/Public/ShaderReflection.h"
 
 #include <map>
 #include <string>

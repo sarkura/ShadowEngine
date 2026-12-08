@@ -14,6 +14,7 @@
 namespace ShadowEngine
 {
     class AssetManager;
+    class InstanceScene;
     class RHICommandList;
     class RHIDevice;
     class ShaderManager;
@@ -43,12 +44,14 @@ namespace ShadowEngine
                 const std::vector<DirectLightRenderProxy>& DirectLights,
                 const std::vector<PointLightRenderProxy>& PointLights,
                 const std::vector<AreaLightRenderProxy>& AreaLights,
+                float ShadowNormalBias,
                 std::string* ErrorMessage) = 0;
 
             virtual bool Record(
                 RHICommandList& Commands,
                 const std::vector<MeshBatch>& Batches,
-                const std::vector<MeshRenderProxy>& Casters) = 0;
+                const std::vector<MeshRenderProxy>& Casters,
+                InstanceScene& Instances) = 0;
 
             [[nodiscard]] virtual const ForwardShadowBinding& GetBinding() const = 0;
 

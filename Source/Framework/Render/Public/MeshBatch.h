@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Framework/Asset/Public/AssetHandle.h"
-#include "Framework/Asset/Public/Description.h"
+#include "Framework/AssetCore/Public/AssetHandle.h"
+#include "Framework/AssetCore/Public/Description.h"
 #include "Framework/RHI/Public/RHIBuffer.h"
 #include "Framework/RHI/Public/RHICommandList.h"
 #include "Framework/RHI/Public/RHIPipeline.h"
@@ -38,17 +38,24 @@ namespace ShadowEngine
         const MeshBatch& Batch,
         RHIPipeline& Pipeline,
         RHIBuffer& Constants,
-        uint32 ConstantOffset)
+        uint32 ConstantOffset,
+        RHIBuffer& Instances,
+        uint32 InstanceByteOffset,
+        RHIBuffer& Arguments,
+        uint32 ArgumentOffset)
     {
         Commands.SetPipeline(Pipeline);
         Commands.BindShaderResources();
         Commands.SetConstantBuffer(Constants, ConstantOffset);
-        Commands.DrawMeshlets(
+        Commands.DrawMeshletsIndirect(
             *Batch.VertexBuffer,
             *Batch.MeshletVertexIds,
             *Batch.MeshletIndices,
             *Batch.Meshlets,
-            Batch.MeshletCount);
+            Instances,
+            InstanceByteOffset,
+            Arguments,
+            ArgumentOffset);
     }
 
     inline const MeshBatch* FindMeshBatch(const std::vector<MeshBatch>& Batches, MeshHandle Mesh, uint32 Section)

@@ -5,7 +5,7 @@
 #include "Framework/Shader/Public/IShaderCompiler.h"
 #include "Framework/Shader/Public/Shader.h"
 #include "Framework/Shader/Public/ShaderHandle.h"
-#include "Framework/Shader/Public/ShaderReflection.h"
+#include "Framework/RHI/Public/ShaderReflection.h"
 
 #include <filesystem>
 #include <memory>

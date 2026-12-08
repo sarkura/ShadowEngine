@@ -1,9 +1,9 @@
 #include "Framework/Render/Public/PostProcess.h"
 
 #include "Framework/Common/Public/Log.h"
-#include "Framework/UI/Public/UIManager.h"
 #include "Framework/Render/Public/MeshBatch.h"
 #include "Framework/Render/Public/RenderGraph.h"
+#include "Framework/Render/Public/InstanceScene.h"
 #include "Framework/Render/Public/RenderItem.h"
 #include "Framework/RHI/Public/RHIBuffer.h"
 #include "Framework/RHI/Public/RHICommandList.h"
@@ -300,15 +300,15 @@ namespace ShadowEngine
         RHITexture& BackBuffer,
         RHITexture& Depth,
         RHIBuffer& ObjectConstants,
-        const std::vector<RenderItem>& Items,
-        const std::vector<MeshBatch>& Batches,
+        InstanceScene& Instances,
         const float InverseViewProjection[16],
         const float PreviousViewProjection[16],
         const float CameraPosition[3],
         uint32 InWidth,
         uint32 InHeight,
         uint32 ConstantAlignment,
-        float DeltaTime)
+        float DeltaTime,
+        const UIManager::State& Interface)
     {
         if (SceneColor.Texture == nullptr || Motion.Texture == nullptr || CameraVelocityPipeline == nullptr ||
             MeshVelocityPipeline == nullptr || MeshVelocityTwoSidedPipeline == nullptr || TAAPipeline == nullptr ||
@@ -322,7 +322,6 @@ namespace ShadowEngine
             return false;
         }
 
-        const UIManager::State Interface = UIManager::Get().GetState();
         if (!Interface.Post.bTAA)
         {
             bHistoryValid = false;
@@ -388,9 +387,10 @@ namespace ShadowEngine
                 Commands.SetViewport({0.0F, 0.0F, static_cast<float>(InWidth), static_cast<float>(InHeight), 0.0F, 1.0F});
                 Commands.SetScissor({0, 0, static_cast<int32>(InWidth), static_cast<int32>(InHeight)});
                 Commands.BindShaderResources();
-                for (uint32 Index = 0; Index < static_cast<uint32>(Items.size()); ++Index)
+                const std::vector<InstanceGroup>& Groups = Instances.GetGroups();
+                for (uint32 Index = 0; Index < static_cast<uint32>(Groups.size()); ++Index)
                 {
-                    const MeshBatch* Batch = FindMeshBatch(Batches, Items[Index].Mesh, Items[Index].Section);
+                    const MeshBatch* Batch = Groups[Index].Batch;
                     if (Batch == nullptr || Batch->VertexBuffer == nullptr || Batch->Meshlets == nullptr)
                     {
                         Log::Error("Forward velocity is missing a mesh");
@@ -398,10 +398,10 @@ namespace ShadowEngine
                         return false;
                     }
 
-                    DrawMeshBatch(
+                    Instances.Draw(
                         Commands,
-                        *Batch,
-                        *(Batch->bTwoSided ? MeshVelocityTwoSidedPipeline : MeshVelocityPipeline),
+                        Index,
+                        *(Groups[Index].bTwoSided ? MeshVelocityTwoSidedPipeline : MeshVelocityPipeline),
                         ObjectConstants,
                         Index * ConstantAlignment);
                 }

@@ -1,6 +1,7 @@
 #include "ThirdPartyAdapter/Mathematics/Public/GLMAdapter.h"
 #include "Framework/Render/Public/DebugRenderPass.h"
 
+#include "Framework/Render/Public/InstanceScene.h"
 #include "Framework/Asset/Public/AssetManager.h"
 #include "Framework/Common/Public/Log.h"
 #include "Framework/Material/Public/Material.h"
@@ -52,13 +53,18 @@ namespace ShadowEngine
         if (Context.Device == nullptr || Context.SwapChain == nullptr || Context.CommandList == nullptr ||
             Context.ConstantBuffer == nullptr || Context.DepthBuffer == nullptr || Context.Assets == nullptr ||
             Context.Shaders == nullptr || Context.View == nullptr || Context.Batches == nullptr ||
-            Context.TextureDescriptors == nullptr || Context.Samplers == nullptr)
+            Context.TextureDescriptors == nullptr || Context.Samplers == nullptr || Context.Instances == nullptr)
         {
             return false;
         }
 
         const std::vector<RenderItem>& Items = Queue.GetItems();
-        if (Items.size() > Context.ConstantCapacity)
+        if (!Context.Instances->Build(Items, *Context.Batches, *Context.Assets, nullptr, nullptr))
+        {
+            return false;
+        }
+        const std::vector<InstanceGroup>& Groups = Context.Instances->GetGroups();
+        if (Groups.size() > Context.ConstantCapacity)
         {
             Log::Error("Scene has more objects than the constant buffer can hold");
             return false;
@@ -68,13 +74,13 @@ namespace ShadowEngine
         const float Height = static_cast<float>(Context.SwapChain->GetHeight());
         const float Aspect = Height > 0.0F ? Width / Height : 1.0F;
         const Mat4 View = Context.View->ViewMatrix();
-        const Mat4 Projection = GLMAdapter::PerspectiveRH_ZO(GLMAdapter::Radians(45.0F), Aspect, 0.1F, 100.0F);
+        const Mat4 Projection = Camera::Projection(Aspect);
         const Mat4 ViewProjection = Projection * View;
 
-        std::vector<uint8> Constants(Items.size() * Context.ConstantAlignment);
-        for (size_t Index = 0; Index < Items.size(); ++Index)
+        std::vector<uint8> Constants(Groups.size() * Context.ConstantAlignment);
+        for (size_t Index = 0; Index < Groups.size(); ++Index)
         {
-            const RenderItem& Item = Items[Index];
+            const RenderItem& Item = Items[Groups[Index].SourceItem];
             const MaterialInstance* Instance = Context.Assets->ResolveMaterialInstance(Item.Material);
             const Material* BoundMaterial = Instance == nullptr ? nullptr : Context.Assets->ResolveMaterial(Instance->GetBaseMaterial());
             const ShaderHandle* Shader = BoundMaterial == nullptr ? nullptr : BoundMaterial->FindShader("DebugRenderer");
@@ -150,7 +156,7 @@ namespace ShadowEngine
 
             uint8* Destination = Constants.data() + Index * Context.ConstantAlignment;
             std::memcpy(Destination, &Slot, sizeof(Slot));
-            const MeshBatch* Batch = FindMeshBatch(*Context.Batches, Item.Mesh, Item.Section);
+            const MeshBatch* Batch = Groups[Index].Batch;
             if (Batch != nullptr)
             {
                 Batch->Layout.WriteScalars(Destination, ScalarValues);
@@ -170,6 +176,12 @@ namespace ShadowEngine
 
         Graph.AddPass("Debug.Scene", {SceneInputs}, {SceneOutput}, [&]()
         {
+            float Planes[6][4];
+            InstanceScene::BuildPlanes(reinterpret_cast<const float*>(GLMAdapter::ValuePtr(ViewProjection)), Planes);
+            if (!Context.Instances->Cull(*Context.CommandList, Planes, 0, nullptr))
+            {
+                return false;
+            }
             Context.CommandList->BeginRenderPass(Context.SwapChain->GetCurrentBackBuffer(), Context.DepthBuffer, Context.ClearColor);
             Context.CommandList->SetViewport({0.0F, 0.0F, Width, Height, 0.0F, 1.0F});
             Context.CommandList->SetScissor({
@@ -177,13 +189,12 @@ namespace ShadowEngine
                 0,
                 static_cast<int32>(Context.SwapChain->GetWidth()),
                 static_cast<int32>(Context.SwapChain->GetHeight())});
-            for (uint32 Index = 0; Index < static_cast<uint32>(Items.size()); ++Index)
+            for (uint32 Index = 0; Index < static_cast<uint32>(Groups.size()); ++Index)
             {
-                const MeshBatch* Batch = FindMeshBatch(*Context.Batches, Items[Index].Mesh, Items[Index].Section);
-                DrawMeshBatch(
+                Context.Instances->Draw(
                     *Context.CommandList,
-                    *Batch,
-                    *Batch->Pipeline,
+                    Index,
+                    *Groups[Index].Batch->Pipeline,
                     *Context.ConstantBuffer,
                     Index * Context.ConstantAlignment);
             }
@@ -194,7 +205,7 @@ namespace ShadowEngine
         {
             if (Context.Interface != nullptr)
             {
-                Context.Interface->Draw(*Context.CommandList, Context.SwapChain->GetCurrentBackBuffer());
+                Context.Interface->Draw(*Context.CommandList, Context.SwapChain->GetCurrentBackBuffer(), Context.bInterfaceActive);
             }
             return true;
         });
