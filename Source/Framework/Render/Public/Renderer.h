@@ -104,6 +104,10 @@ namespace ShadowEngine
             uint32 DirectLightCount = 0;
             std::unique_ptr<RHIPipeline> SkyPipeline;
             std::unique_ptr<RHIBuffer> SkyConstantBuffer;
+            std::unique_ptr<RHITexture> SkyTrace;
+            uint32 SkyTraceDescriptor = 0xffffffff;
+            uint32 SkyTraceWidth = 0;
+            uint32 SkyTraceHeight = 0;
             uint32 EnvironmentDescriptor = 0;
             uint32 EnvironmentSampler = 0;
             CloudField Clouds;
@@ -137,6 +141,7 @@ namespace ShadowEngine
             bool UploadDirectLights();
             bool UploadMesh(ShaderManager& Shaders, MeshHandle Mesh, std::string* ErrorMessage);
             bool UploadEnvironment(ShaderManager& Shaders, std::string* ErrorMessage);
+            bool EnsureSkyTrace(uint32 Width, uint32 Height, std::string* ErrorMessage);
             RHITexture* UploadTexture(TextureAssetHandle Texture, std::string* ErrorMessage);
             RHISampler* UploadSampler(SamplerHandle Sampler, std::string* ErrorMessage);
 

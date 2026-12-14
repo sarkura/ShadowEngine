@@ -466,6 +466,11 @@ namespace ShadowEngine
 
         Graph.AddPass("Forward.Scene", {SceneInputs, ShadowMaps, MainDepth}, {SceneColor}, [&]()
         {
+            if (!TraceSkyBackground(Context))
+            {
+                return false;
+            }
+
             Context.CommandList->BeginRenderPass(*Context.SceneColor, Context.DepthBuffer, Context.ClearColor, true, false);
             Context.CommandList->SetViewport({0.0F, 0.0F, Width, Height, 0.0F, 1.0F});
             Context.CommandList->SetScissor(Window);

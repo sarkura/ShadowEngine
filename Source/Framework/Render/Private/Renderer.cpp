@@ -336,6 +336,8 @@ namespace ShadowEngine
         Context.bInterfaceActive = bInterfaceActive;
         Context.Interface = &Interface;
         Context.Instances = &Instances;
+        Context.SkyTrace = SkyTrace.get();
+        Context.SkyTraceDescriptor = SkyTraceDescriptor;
     }
 
     void Renderer::StoreFrameHistory()
@@ -446,6 +448,11 @@ namespace ShadowEngine
         }
 
         DepthBuffer = std::move(NewDepth);
+        if (DrawsSkyBackground() && !EnsureSkyTrace(Width, Height, ErrorMessage))
+        {
+            return false;
+        }
+
         return true;
     }
 
@@ -1008,8 +1015,49 @@ namespace ShadowEngine
             return false;
         }
 
-        SkyConstantBuffer = Device->CreateConstantBuffer(512, ErrorMessage);
+        SkyConstantBuffer = Device->CreateConstantBuffer(1024, ErrorMessage);
         return SkyConstantBuffer != nullptr;
+    }
+
+    bool Renderer::EnsureSkyTrace(uint32 Width, uint32 Height, std::string* ErrorMessage)
+    {
+        const uint32 TraceWidth = std::max(1u, Width / 4u);
+        const uint32 TraceHeight = std::max(1u, Height / 4u);
+        if (SkyTrace != nullptr && SkyTraceWidth == TraceWidth && SkyTraceHeight == TraceHeight)
+        {
+            return true;
+        }
+
+        if (Device == nullptr)
+        {
+            SetErrorMessage(ErrorMessage, "Renderer is not initialized");
+            return false;
+        }
+
+        std::unique_ptr<RHITexture> Created = Device->CreateColorTarget(
+            TraceWidth,
+            TraceHeight,
+            GetSceneColorFormat(),
+            ErrorMessage);
+        if (Created == nullptr)
+        {
+            return false;
+        }
+
+        uint32 Descriptor = SkyTraceDescriptor;
+        const bool bView = Descriptor == 0xffffffff
+            ? Device->CreateShaderResourceView(*Created, Descriptor, ErrorMessage)
+            : Device->UpdateShaderResourceView(*Created, Descriptor, ErrorMessage);
+        if (!bView)
+        {
+            return false;
+        }
+
+        SkyTrace = std::move(Created);
+        SkyTraceDescriptor = Descriptor;
+        SkyTraceWidth = TraceWidth;
+        SkyTraceHeight = TraceHeight;
+        return true;
     }
 
     void Renderer::Finalize()
@@ -1017,6 +1065,10 @@ namespace ShadowEngine
         CommandList.reset();
         SkyPipeline.reset();
         SkyConstantBuffer.reset();
+        SkyTrace.reset();
+        SkyTraceDescriptor = 0xffffffff;
+        SkyTraceWidth = 0;
+        SkyTraceHeight = 0;
         EnvironmentDescriptor = 0;
         EnvironmentSampler = 0;
         Clouds.Reset();

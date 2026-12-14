@@ -103,12 +103,18 @@ void CloudDensity(
 
     const float Height = length(Position) - GroundRadius;
     const float Layer = saturate((Height - Bottom) / max(Thickness, 1e-4));
+    if (Layer < 0.02 || Layer > 0.98)
+    {
+        return;
+    }
+
     const SamplerState Sampler = LoadSamplerDescriptor<SamplerState>(CloudMaps.w);
     const Texture2D Pattern = LoadResourceDescriptor<Texture2D>(CloudMaps.y);
     const Texture2D Profile = LoadResourceDescriptor<Texture2D>(CloudMaps.z);
+    const float Layout = max(CloudTune.y * 0.001, 0.1);
     const float2 Shift = CloudTune.w * 0.001 * float2(0.73, 0.41);
     const float3 SamplePosition = Position + float3(Shift.x, 0.0, Shift.y);
-    const float4 Weather = Pattern.SampleLevel(Sampler, frac(SamplePosition.xz / max(CloudTune.y * 0.001, 0.1)), 0.0);
+    const float4 Weather = Pattern.SampleLevel(Sampler, frac(SamplePosition.xz / Layout), 0.0);
     const float RawAmount = max(max(Weather.r, Weather.g), max(Weather.b, Weather.a));
     const float Amount = saturate((RawAmount - CloudTune.z) / max(1.0 - CloudTune.z, 1e-3));
     if (Amount <= 0.001)
@@ -116,20 +122,24 @@ void CloudDensity(
         return;
     }
 
-    const float4 Vertical = Profile.SampleLevel(Sampler, float2(Layer, 0.5), 0.0);
-    const float Weight = max(Weather.r + Weather.g + Weather.b + Weather.a, 1e-3);
-    const float Gradient = saturate(dot(Weather, Vertical) / Weight);
-    Stable = saturate(Coverage * Amount * Gradient);
-    if (DetailWeight <= 0.0)
-    {
-        return;
-    }
-
-    const float4 Noise = SampleCloudVolume(frac(SamplePosition / max(CloudTune.x * 0.001, 0.1)));
-    const float Erosion = lerp(0.12, 0.9, Layer * Layer);
-    const float Low = Noise.g * Erosion;
-    const float Shape = saturate((Noise.r - Low) / max(1.0 - Low, 1e-3));
-    Detail = saturate((Shape - (1.0 - Coverage * Amount)) / 0.15) * Gradient;
+    const float ProfileValue = max(
+        max(Profile.SampleLevel(Sampler, float2(Layer, Weather.r), 0.0).r,
+            Profile.SampleLevel(Sampler, float2(Layer, Weather.g), 0.0).g),
+        max(Profile.SampleLevel(Sampler, float2(Layer, Weather.b), 0.0).b,
+            Profile.SampleLevel(Sampler, float2(Layer, Weather.a), 0.0).a)) - 0.5;
+    const float ShapeKm = max(CloudTune.x * 0.001, 0.1);
+    const float RepeatX = Layout / ShapeKm;
+    const float3 LayoutUv = float3(SamplePosition.x / Layout + 0.5, SamplePosition.z / Layout + 0.5, Height / Layout);
+    const float Along = Layer * 0.95 + 0.05;
+    const float Edge = pow(2.0 * abs(Along - 0.5), 2.0);
+    const float3 WarpUv = LayoutUv * float3(60.0, 60.0, 75.0);
+    const float Warp = (SampleCloudVolume(float3(frac(WarpUv.xy), WarpUv.z)).r - 0.8) * 0.08;
+    const float3 ShapeUv = LayoutUv * float3(RepeatX, RepeatX * (4.444 / 4.167), RepeatX * (9.091 / 4.167)) + float3(Along, Along, Edge) * Warp;
+    const float Shape = SampleCloudVolume(float3(frac(ShapeUv.xy), ShapeUv.z)).g;
+    const float Noise = (Shape - 0.5 - 0.2) * 0.8 * saturate(DetailWeight);
+    const float Factor = saturate(Coverage * Amount * (ProfileValue + Noise));
+    Stable = Factor;
+    Detail = Factor;
 }
 
 float CloudSample(
@@ -202,29 +212,51 @@ float3 CloudLight(
     float Extinction,
     float DetailWeight)
 {
-    const float LightStep = Thickness * 0.5;
+    const float3 Up = Position / max(length(Position), 1e-3);
+    const float Height = length(Position) - GroundRadius;
     float3 Lit = 0.0;
+    float LightDepth = 4.0;
     [loop]
     for (uint SunIndex = 0; SunIndex < SunCount; ++SunIndex)
     {
         const float3 ToSun = SunDirection[SunIndex].xyz;
-        float LightOptical = 0.0;
-        [unroll]
-        for (uint LightIndex = 0; LightIndex < 2; ++LightIndex)
+        const float TowardSun = dot(ToSun, Up);
+        float Path = 0.0;
+        if (TowardSun > 0.05)
         {
-            const float3 Sample = Position + ToSun * ((float(LightIndex) + 0.5) * LightStep);
-            LightOptical += CloudSample(Sample, GroundRadius, Bottom, Thickness, Coverage, DetailWeight) * Extinction * LightStep;
+            Path = max(Bottom + Thickness - Height, 0.0) / TowardSun;
+        }
+        else
+        {
+            Path = max(Height - Bottom, 0.0) / max(-TowardSun, 0.25);
+        }
+        const float ShadowDistance = min(Path, 15.0);
+        float LightOptical = 0.0;
+        if (ShadowDistance > 1e-4)
+        {
+            const float InvCount = 1.0 / 6.0;
+            [unroll]
+            for (uint LightIndex = 0; LightIndex < 6; ++LightIndex)
+            {
+                const float Numerator = float(LightIndex) + 0.5;
+                const float Along = ShadowDistance * Numerator * Numerator * InvCount * InvCount;
+                const float Width = ShadowDistance * (2.0 * float(LightIndex) + 1.0) * InvCount * InvCount;
+                const float3 Sample = Position + ToSun * Along;
+                LightOptical += CloudSample(Sample, GroundRadius, Bottom, Thickness, Coverage, DetailWeight) * Extinction * Width;
+            }
         }
 
+        LightDepth = min(LightDepth, LightOptical);
         const float Beer = exp(-LightOptical);
-        const float Deep = exp(-LightOptical * 0.25);
         const float Powder = 1.0 - exp(-LightOptical * 2.0);
-        const float Sugar = lerp(Beer, Deep, 0.5) * lerp(1.0, Powder * 2.0, 0.65);
+        const float Sugar = Beer * lerp(0.7, Powder * 0.7, 0.5);
         Lit += Sugar * CloudPhase(dot(Direction, ToSun)) * SunRadiance[SunIndex].xyz;
     }
 
-    const float Layer = saturate((length(Position) - GroundRadius - Bottom) / max(Thickness, 1e-4));
-    Lit += float3(0.42, 0.52, 0.72) * lerp(0.04, 0.6, Layer);
+    const float Closed = 1.0 - exp(-LightDepth * 2.5);
+    const float3 OpenBody = float3(0.16, 0.165, 0.175);
+    const float3 ClosedBody = float3(0.075, 0.082, 0.092);
+    Lit += lerp(OpenBody, ClosedBody, Closed);
     return Lit;
 }
 
@@ -256,32 +288,33 @@ float3 CloudRadiance(
         return 0.0;
     }
 
-    const float DetailStep = max(Thickness * 0.08, 0.08);
-    float Step = DetailStep;
+    const float TraceEnd = min(Exit, Enter + 200.0);
+    const float TraceLength = max(TraceEnd - Enter, 1e-4);
+    const float Step = TraceLength / clamp(ceil(TraceLength / 0.3), 32.0, 192.0);
+    const float HorizonFade = 1.0 - smoothstep(150.0, 200.0, Enter);
     float Cursor = Enter;
     float Optical = 0.0;
     float3 Scattered = 0.0;
     float DistanceSum = 0.0;
     float DistanceWeight = 0.0;
     [loop]
-    for (uint StepIndex = 0; StepIndex < 40; ++StepIndex)
+    for (uint StepIndex = 0; StepIndex < 192; ++StepIndex)
     {
-        if (Cursor >= Exit || exp(-Optical) < 0.02)
+        if (Cursor >= TraceEnd || exp(-Optical) < 0.02)
         {
             break;
         }
 
-        const float Segment = min(Step, Exit - Cursor);
+        const float Segment = min(Step, TraceEnd - Cursor);
         const float Along = Cursor + Segment * 0.5;
-        const float DetailWeight = (Segment > DetailStep * 1.5 ? 0.75 : 1.0) * (1.0 - saturate((Along - 60.0) / 80.0));
         const float3 Position = Origin + Direction * Along;
-        const float Density = CloudSample(Position, GroundRadius, Bottom, Thickness, Coverage, DetailWeight);
-        const float Span = Density * Extinction * Segment;
+        const float Density = CloudSample(Position, GroundRadius, Bottom, Thickness, Coverage, 1.0);
+        const float Span = Density * Extinction * Segment * HorizonFade;
         const float ViewTransmittance = exp(-Optical);
         Optical += Span;
-        if (Density > 0.001)
+        if (Density > 0.0001)
         {
-            const float3 Lit = CloudLight(Position, Direction, GroundRadius, Bottom, Thickness, Coverage, Extinction, DetailWeight);
+            const float3 Lit = CloudLight(Position, Direction, GroundRadius, Bottom, Thickness, Coverage, Extinction, 1.0);
             const float3 Added = ViewTransmittance * Lit * (1.0 - exp(-Span));
             Scattered += Added;
             const float Weight = dot(Added, float3(0.3, 0.59, 0.11));
@@ -290,10 +323,6 @@ float3 CloudRadiance(
         }
 
         Cursor += Segment;
-        if (Cursor - Enter > 8.0)
-        {
-            Step = min(Step * 1.25, 2.0);
-        }
     }
 
     Transmittance = exp(-Optical);
@@ -369,6 +398,9 @@ float3 AtmosphereRadiance(float3 Direction, float DiskPadding)
         }
     }
 
+    const float SkyLuma = dot(Scattered, float3(0.30, 0.59, 0.11));
+    Scattered = lerp(Scattered, SkyLuma.xxx, 0.46) * 1.85;
+
     float CloudTransmittance = 1.0;
     float CloudDistance = 0.0;
     const float3 CloudScatter = CloudRadiance(
@@ -379,8 +411,10 @@ float3 AtmosphereRadiance(float3 Direction, float DiskPadding)
         CloudTransmittance,
         CloudDistance);
     const float Haze = saturate(CloudDistance / max(Distance, 1e-3));
-    const float3 Air = exp(-ViewOptical * Haze);
-    const float3 CloudInFront = Scattered * Haze;
+    const float3 AirRaw = exp(-ViewOptical * Haze);
+    const float3 Air = lerp(AirRaw, dot(AirRaw, float3(0.30, 0.59, 0.11)).xxx, 0.72);
+    const float3 FrontRaw = Scattered * Haze;
+    const float3 CloudInFront = lerp(FrontRaw, dot(FrontRaw, float3(0.30, 0.59, 0.11)).xxx, 0.72);
     Scattered = CloudInFront + Scattered * (1.0 - Haze) * CloudTransmittance + CloudScatter * Air;
     if (!bHitGround && DiskPadding >= 0.0)
     {

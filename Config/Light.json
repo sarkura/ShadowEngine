@@ -4,7 +4,7 @@
         {
             "Type": "DirectLight",
             "Index": 0,
-            "Direction": [1.0, -1.0, -0.4],
+            "Direction": [0.6, -0.77, -0.24],
             "Color": [1, 1, 1],
             "Intensity": 0.9,
             "Atmosphere": true,

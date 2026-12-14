@@ -55,6 +55,8 @@ namespace ShadowEngine
         const std::vector<MeshRenderProxy>* ShadowCasters = nullptr;
         uint32 EnvironmentDescriptor = 0;
         uint32 EnvironmentSampler = 0;
+        RHITexture* SkyTrace = nullptr;
+        uint32 SkyTraceDescriptor = 0xffffffff;
         CloudGpuBinding CloudBinding;
         RHITexture* SceneColor = nullptr;
         RHITexture* GBufferA = nullptr;

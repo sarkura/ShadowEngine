@@ -7,6 +7,7 @@
 #include "Framework/RHI/Public/RHICommandList.h"
 #include "Framework/RHI/Public/RHIPipeline.h"
 #include "Framework/RHI/Public/RHISwapChain.h"
+#include "Framework/RHI/Public/RHITexture.h"
 
 
 #include <cmath>
@@ -53,44 +54,38 @@ namespace ShadowEngine
         Projection[2][1] += (2.0F * JitterY) / Height;
     }
 
-    bool DrawSkyBackground(const RenderPassContext& Context)
-    {
-        static_assert(sizeof(GpuSkyConstants) == 512);
-        static_assert(sizeof(GpuSkyConstants) <= 512);
-        if (!Context.InterfaceState.Light.bSkyBackground)
+        void WriteSkyConstants(
+            GpuSkyConstants& Constants,
+            const RenderPassContext& Context,
+            float Width,
+            float Height,
+            uint32 ProceduralMode,
+            uint32 EnvironmentDescriptor)
         {
-            return true;
-        }
+            const float FullWidth = static_cast<float>(Context.SwapChain->GetWidth());
+            const float FullHeight = static_cast<float>(Context.SwapChain->GetHeight());
+            const float Aspect = FullHeight > 0.0F ? FullWidth / FullHeight : 1.0F;
+            const Mat4 View = Context.View->ViewMatrix();
+            Mat4 Projection = Camera::Projection(Aspect);
+            ApplyProjectionJitter(Projection, Context.ProjectionJitterX, Context.ProjectionJitterY, FullWidth, FullHeight);
+            const Mat4 InverseViewProjection = GLMAdapter::Inverse(Projection * View);
+            const Vec3 CameraPosition = Context.View->GetPosition();
+            std::memcpy(Constants.InverseViewProjection, GLMAdapter::ValuePtr(InverseViewProjection), sizeof(Constants.InverseViewProjection));
+            Constants.CameraPosition[0] = CameraPosition.x;
+            Constants.CameraPosition[1] = CameraPosition.y;
+            Constants.CameraPosition[2] = CameraPosition.z;
+            Constants.Viewport[0] = Width;
+            Constants.Viewport[1] = Height;
+            Constants.Viewport[2] = Height > 0.0F ? 1.5F * GLMAdapter::Radians(Camera::VerticalFieldOfView) / Height : 0.0F;
+            Constants.Environment = EnvironmentDescriptor;
+            Constants.Sampler = Context.EnvironmentSampler;
+            Constants.Procedural = ProceduralMode;
+            const GlobalTextureSetting::Setting& Sky = Context.Sky;
+            if (ProceduralMode == 0)
+            {
+                return;
+            }
 
-        if (Context.CommandList == nullptr || Context.SkyPipeline == nullptr || Context.SkyConstants == nullptr ||
-            Context.SwapChain == nullptr || Context.View == nullptr)
-        {
-            return false;
-        }
-
-        const float Width = static_cast<float>(Context.SwapChain->GetWidth());
-        const float Height = static_cast<float>(Context.SwapChain->GetHeight());
-        const float Aspect = Height > 0.0F ? Width / Height : 1.0F;
-        const Mat4 View = Context.View->ViewMatrix();
-        Mat4 Projection = Camera::Projection(Aspect);
-        ApplyProjectionJitter(Projection, Context.ProjectionJitterX, Context.ProjectionJitterY, Width, Height);
-        const Mat4 InverseViewProjection = GLMAdapter::Inverse(Projection * View);
-        const Vec3 CameraPosition = Context.View->GetPosition();
-
-        GpuSkyConstants Constants{};
-        std::memcpy(Constants.InverseViewProjection, GLMAdapter::ValuePtr(InverseViewProjection), sizeof(Constants.InverseViewProjection));
-        Constants.CameraPosition[0] = CameraPosition.x;
-        Constants.CameraPosition[1] = CameraPosition.y;
-        Constants.CameraPosition[2] = CameraPosition.z;
-        Constants.Viewport[0] = Width;
-        Constants.Viewport[1] = Height;
-        Constants.Viewport[2] = Height > 0.0F ? 1.5F * GLMAdapter::Radians(Camera::VerticalFieldOfView) / Height : 0.0F;
-        Constants.Environment = Context.EnvironmentDescriptor;
-        Constants.Sampler = Context.EnvironmentSampler;
-        const GlobalTextureSetting::Setting& Sky = Context.Sky;
-        if (Sky.Source == GlobalTextureSetting::SkySource::Procedural)
-        {
-            Constants.Procedural = 1;
             Constants.RayleighHeight[0] = Sky.Rayleigh[0];
             Constants.RayleighHeight[1] = Sky.Rayleigh[1];
             Constants.RayleighHeight[2] = Sky.Rayleigh[2];
@@ -114,36 +109,101 @@ namespace ShadowEngine
             Constants.CloudTune[1] = Sky.CloudPatternScale;
             Constants.CloudTune[2] = Sky.CloudThreshold;
             Constants.CloudTune[3] = Sky.CloudOffset;
-            if (Context.DirectLights != nullptr)
+            if (Context.DirectLights == nullptr)
             {
-                for (const DirectLightRenderProxy& Light : *Context.DirectLights)
+                return;
+            }
+
+            for (const DirectLightRenderProxy& Light : *Context.DirectLights)
+            {
+                if (!Light.bAtmosphere || Light.Intensity <= 0.0F || Constants.SunCount >= AtmosphereSunCapacity)
                 {
-                    if (!Light.bAtmosphere || Light.Intensity <= 0.0F || Constants.SunCount >= AtmosphereSunCapacity)
-                    {
-                        continue;
-                    }
-
-                    const float Length = std::sqrt(
-                        Light.Direction[0] * Light.Direction[0] +
-                        Light.Direction[1] * Light.Direction[1] +
-                        Light.Direction[2] * Light.Direction[2]);
-                    if (Length <= 0.0F)
-                    {
-                        continue;
-                    }
-
-                    const uint32 Slot = Constants.SunCount;
-                    Constants.SunDirection[Slot][0] = -Light.Direction[0] / Length;
-                    Constants.SunDirection[Slot][1] = -Light.Direction[1] / Length;
-                    Constants.SunDirection[Slot][2] = -Light.Direction[2] / Length;
-                    Constants.SunRadiance[Slot][0] = Light.Color[0] * Light.Intensity;
-                    Constants.SunRadiance[Slot][1] = Light.Color[1] * Light.Intensity;
-                    Constants.SunRadiance[Slot][2] = Light.Color[2] * Light.Intensity;
-                    ++Constants.SunCount;
+                    continue;
                 }
+
+                const float Length = std::sqrt(
+                    Light.Direction[0] * Light.Direction[0] +
+                    Light.Direction[1] * Light.Direction[1] +
+                    Light.Direction[2] * Light.Direction[2]);
+                if (Length <= 0.0F)
+                {
+                    continue;
+                }
+
+                const uint32 Slot = Constants.SunCount;
+                Constants.SunDirection[Slot][0] = -Light.Direction[0] / Length;
+                Constants.SunDirection[Slot][1] = -Light.Direction[1] / Length;
+                Constants.SunDirection[Slot][2] = -Light.Direction[2] / Length;
+                Constants.SunRadiance[Slot][0] = Light.Color[0] * Light.Intensity;
+                Constants.SunRadiance[Slot][1] = Light.Color[1] * Light.Intensity;
+                Constants.SunRadiance[Slot][2] = Light.Color[2] * Light.Intensity;
+                ++Constants.SunCount;
             }
         }
+
+    bool TraceSkyBackground(const RenderPassContext& Context)
+    {
+        if (Context.Sky.Source != GlobalTextureSetting::SkySource::Procedural)
+        {
+            return true;
+        }
+
+        if (Context.CommandList == nullptr || Context.SkyPipeline == nullptr || Context.SkyConstants == nullptr ||
+            Context.SwapChain == nullptr || Context.View == nullptr || Context.SkyTrace == nullptr)
+        {
+            return false;
+        }
+
+        const float Width = static_cast<float>(Context.SkyTrace->GetWidth());
+        const float Height = static_cast<float>(Context.SkyTrace->GetHeight());
+        GpuSkyConstants Constants{};
+        WriteSkyConstants(Constants, Context, Width, Height, 1, Context.EnvironmentDescriptor);
         if (!Context.SkyConstants->Update(0, {reinterpret_cast<const uint8*>(&Constants), sizeof(Constants)}))
+        {
+            Log::Error("Failed to write sky constants");
+            return false;
+        }
+
+        Context.CommandList->BeginRenderPass(*Context.SkyTrace, nullptr, {}, true, false);
+        Context.CommandList->SetViewport({0.0F, 0.0F, Width, Height, 0.0F, 1.0F});
+        Context.CommandList->SetScissor({0, 0, static_cast<int32>(Width), static_cast<int32>(Height)});
+        Context.CommandList->SetPipeline(*Context.SkyPipeline);
+        Context.CommandList->BindShaderResources();
+        Context.CommandList->SetConstantBuffer(*Context.SkyConstants, 0);
+        Context.CommandList->Draw(3);
+        Context.CommandList->EndRenderPass();
+        Context.CommandList->UseAsShaderResource(*Context.SkyTrace);
+        return true;
+    }
+
+    bool DrawSkyBackground(const RenderPassContext& Context)
+    {
+        static_assert(sizeof(GpuSkyConstants) == 512);
+        static_assert(sizeof(GpuSkyConstants) <= 512);
+        if (!Context.InterfaceState.Light.bSkyBackground)
+        {
+            return true;
+        }
+
+        if (Context.CommandList == nullptr || Context.SkyPipeline == nullptr || Context.SkyConstants == nullptr ||
+            Context.SwapChain == nullptr || Context.View == nullptr)
+        {
+            return false;
+        }
+
+        const bool bProcedural = Context.Sky.Source == GlobalTextureSetting::SkySource::Procedural;
+        if (bProcedural && Context.SkyTrace == nullptr)
+        {
+            return false;
+        }
+
+        const float Width = static_cast<float>(Context.SwapChain->GetWidth());
+        const float Height = static_cast<float>(Context.SwapChain->GetHeight());
+        GpuSkyConstants Constants{};
+        const uint32 Environment = bProcedural ? Context.SkyTraceDescriptor : Context.EnvironmentDescriptor;
+        WriteSkyConstants(Constants, Context, Width, Height, bProcedural ? 2u : 0u, Environment);
+        const uint32 Offset = bProcedural ? 512u : 0u;
+        if (!Context.SkyConstants->Update(Offset, {reinterpret_cast<const uint8*>(&Constants), sizeof(Constants)}))
         {
             Log::Error("Failed to write sky constants");
             return false;
@@ -151,7 +211,7 @@ namespace ShadowEngine
 
         Context.CommandList->SetPipeline(*Context.SkyPipeline);
         Context.CommandList->BindShaderResources();
-        Context.CommandList->SetConstantBuffer(*Context.SkyConstants, 0);
+        Context.CommandList->SetConstantBuffer(*Context.SkyConstants, Offset);
         Context.CommandList->Draw(3);
         return true;
     }

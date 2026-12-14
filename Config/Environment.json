@@ -22,14 +22,14 @@
     },
     "Cloud":
     {
-        "Coverage": 0.4,
-        "Altitude": 2500.0,
-        "Thickness": 1000.0,
-        "Density": 0.0012,
-        "ShapeScale": 10000.0,
-        "PatternScale": 80000.0,
-        "Threshold": 0.55,
-        "Offset": 41000.0,
+        "Coverage": 1.0,
+        "Altitude": 5000.0,
+        "Thickness": 10000.0,
+        "Density": 0.008,
+        "ShapeScale": 61400.0,
+        "PatternScale": 256000.0,
+        "Threshold": 0.0,
+        "Offset": 0.0,
         "Shape": "Assets/Environment/Cloud/VT_PerlinWorley_Balanced.DDS",
         "Pattern": "Assets/Environment/Cloud/T_CloudPattern.DDS",
         "Profile": "Assets/Environment/Cloud/T_Profile_08.DDS"
