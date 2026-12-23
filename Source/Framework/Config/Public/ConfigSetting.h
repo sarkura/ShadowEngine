@@ -136,6 +136,10 @@ namespace ShadowEngine
             std::string CloudShape;
             std::string CloudPattern;
             std::string CloudProfile;
+            float FogDensity = 0.0F;
+            float FogHeight = 0.0F;
+            float FogMaxOpacity = 0.0F;
+            std::vector<float> FogColor;
         };
     }
 }

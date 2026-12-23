@@ -26,9 +26,42 @@ cbuffer SkyConstants : register(b0)
     float4 CloudTune;
     float4 SunDirection[AtmosphereSunCapacity];
     float4 SunRadiance[AtmosphereSunCapacity];
+    float4 Fog;
+    float4 FogColor;
 };
 
 #include "Atmosphere.slang"
+
+float3 ApplyHeightFog(float3 Color, float3 Direction)
+{
+    if (Fog.x <= 0.0 || Fog.z <= 0.0)
+    {
+        return Color;
+    }
+
+    const float ScaleHeight = max(Fog.y, 1.0);
+    const float CameraHeight = max(Planet.z, 0.0);
+    const float GroundRadius = Planet.x * 0.001;
+    const float SkyRadius = Planet.y * 0.001;
+    const float3 Camera = float3(0.0, (Planet.x + Planet.z) * 0.001, 0.0);
+    const float ToSpace = RaySphereFar(Camera, Direction, SkyRadius);
+    const float ToGround = RaySphereNear(Camera, Direction, GroundRadius);
+    if (ToSpace <= 0.0)
+    {
+        return Color;
+    }
+
+    const float Distance = (ToGround > 0.0 ? ToGround : ToSpace) * 1000.0;
+    const float Base = Fog.x * exp(-CameraHeight / ScaleHeight);
+    float Optical = Base * Distance;
+    if (abs(Direction.y) >= 1e-4)
+    {
+        Optical = Base * (1.0 - exp(-Direction.y * Distance / ScaleHeight)) * ScaleHeight / Direction.y;
+    }
+
+    const float Amount = min(1.0 - exp(-max(Optical, 0.0)), Fog.z);
+    return lerp(Color, FogColor.xyz, Amount);
+}
 
 [shader("fragment")]
 float4 PixelMain(float4 Position : SV_Position) : SV_Target
@@ -46,7 +79,7 @@ float4 PixelMain(float4 Position : SV_Position) : SV_Target
 
     if (Procedural != 0)
     {
-        return float4(AtmosphereRadiance(Direction, Viewport.z), 1.0);
+        return float4(ApplyHeightFog(AtmosphereRadiance(Direction, Viewport.z), Direction), 1.0);
     }
 
     const TextureCube EnvironmentMap = LoadResourceDescriptor<TextureCube>(Environment);

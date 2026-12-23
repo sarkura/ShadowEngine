@@ -1008,7 +1008,7 @@ namespace ShadowEngine
             return false;
         }
 
-        const char* const RootMembers[] = {"Sky", "Atmosphere", "Cloud"};
+        const char* const RootMembers[] = {"Sky", "Atmosphere", "Cloud", "Fog"};
         if (!RequireMembers(Document, RootMembers, std::size(RootMembers), "Environment file", ErrorMessage))
         {
             return false;
@@ -1028,6 +1028,12 @@ namespace ShadowEngine
 
         const RapidJSONValue Cloud = FindObject(Document, "Cloud", ErrorMessage);
         if (Cloud == nullptr)
+        {
+            return false;
+        }
+
+        const RapidJSONValue Fog = FindObject(Document, "Fog", ErrorMessage);
+        if (Fog == nullptr)
         {
             return false;
         }
@@ -1057,9 +1063,11 @@ namespace ShadowEngine
             "Shape",
             "Pattern",
             "Profile"};
+        const char* const FogMembers[] = {"Density", "Height", "Color", "MaxOpacity"};
         if (!RequireMembers(Sky, SkyMembers, std::size(SkyMembers), "Sky", ErrorMessage) ||
             !RequireMembers(Atmosphere, AtmosphereMembers, std::size(AtmosphereMembers), "Atmosphere", ErrorMessage) ||
-            !RequireMembers(Cloud, CloudMembers, std::size(CloudMembers), "Cloud", ErrorMessage))
+            !RequireMembers(Cloud, CloudMembers, std::size(CloudMembers), "Cloud", ErrorMessage) ||
+            !RequireMembers(Fog, FogMembers, std::size(FogMembers), "Fog", ErrorMessage))
         {
             return false;
         }
@@ -1091,7 +1099,11 @@ namespace ShadowEngine
             !ReadFloat(Cloud, "Offset", ParsedSetting.CloudOffset, ErrorMessage) ||
             !ReadString(Cloud, "Shape", ParsedSetting.CloudShape, ErrorMessage) ||
             !ReadString(Cloud, "Pattern", ParsedSetting.CloudPattern, ErrorMessage) ||
-            !ReadString(Cloud, "Profile", ParsedSetting.CloudProfile, ErrorMessage))
+            !ReadString(Cloud, "Profile", ParsedSetting.CloudProfile, ErrorMessage) ||
+            !ReadFloat(Fog, "Density", ParsedSetting.FogDensity, ErrorMessage) ||
+            !ReadFloat(Fog, "Height", ParsedSetting.FogHeight, ErrorMessage) ||
+            !ReadVec3(Fog, "Color", ParsedSetting.FogColor, ErrorMessage) ||
+            !ReadFloat(Fog, "MaxOpacity", ParsedSetting.FogMaxOpacity, ErrorMessage))
         {
             return false;
         }
@@ -1197,6 +1209,24 @@ namespace ShadowEngine
             ParsedSetting.PlanetRadius + ParsedSetting.CloudAltitude + ParsedSetting.CloudThickness >= ParsedSetting.AtmosphereRadius)
         {
             SetError(ErrorMessage, "The cloud shell must sit inside the atmosphere");
+            return false;
+        }
+
+        if (ParsedSetting.FogDensity < 0.0F || ParsedSetting.FogHeight <= 0.0F)
+        {
+            SetError(ErrorMessage, "Fog.Density cannot be negative and Fog.Height must be positive");
+            return false;
+        }
+
+        if (ParsedSetting.FogMaxOpacity < 0.0F || ParsedSetting.FogMaxOpacity > 1.0F)
+        {
+            SetError(ErrorMessage, "Fog.MaxOpacity must be from 0 to 1");
+            return false;
+        }
+
+        if (ParsedSetting.FogColor[0] < 0.0F || ParsedSetting.FogColor[1] < 0.0F || ParsedSetting.FogColor[2] < 0.0F)
+        {
+            SetError(ErrorMessage, "Fog.Color components cannot be negative");
             return false;
         }
 

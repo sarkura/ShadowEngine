@@ -40,6 +40,8 @@ namespace ShadowEngine
             float CloudTune[4];
             float SunDirection[AtmosphereSunCapacity][4];
             float SunRadiance[AtmosphereSunCapacity][4];
+            float Fog[4];
+            float FogColor[4];
         };
     }
 
@@ -109,6 +111,15 @@ namespace ShadowEngine
             Constants.CloudTune[1] = Sky.CloudPatternScale;
             Constants.CloudTune[2] = Sky.CloudThreshold;
             Constants.CloudTune[3] = Sky.CloudOffset;
+            Constants.Fog[0] = Sky.FogDensity;
+            Constants.Fog[1] = Sky.FogHeight;
+            Constants.Fog[2] = Sky.FogMaxOpacity;
+            if (Sky.FogColor.size() >= 3)
+            {
+                Constants.FogColor[0] = Sky.FogColor[0];
+                Constants.FogColor[1] = Sky.FogColor[1];
+                Constants.FogColor[2] = Sky.FogColor[2];
+            }
             if (Context.DirectLights == nullptr)
             {
                 return;
@@ -178,8 +189,8 @@ namespace ShadowEngine
 
     bool DrawSkyBackground(const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuSkyConstants) == 512);
-        static_assert(sizeof(GpuSkyConstants) <= 512);
+        static_assert(sizeof(GpuSkyConstants) == 544);
+        static_assert(sizeof(GpuSkyConstants) <= 768);
         if (!Context.InterfaceState.Light.bSkyBackground)
         {
             return true;
@@ -202,7 +213,7 @@ namespace ShadowEngine
         GpuSkyConstants Constants{};
         const uint32 Environment = bProcedural ? Context.SkyTraceDescriptor : Context.EnvironmentDescriptor;
         WriteSkyConstants(Constants, Context, Width, Height, bProcedural ? 2u : 0u, Environment);
-        const uint32 Offset = bProcedural ? 512u : 0u;
+        const uint32 Offset = bProcedural ? 768u : 0u;
         if (!Context.SkyConstants->Update(Offset, {reinterpret_cast<const uint8*>(&Constants), sizeof(Constants)}))
         {
             Log::Error("Failed to write sky constants");

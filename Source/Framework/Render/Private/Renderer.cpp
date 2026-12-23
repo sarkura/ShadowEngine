@@ -1015,7 +1015,7 @@ namespace ShadowEngine
             return false;
         }
 
-        SkyConstantBuffer = Device->CreateConstantBuffer(1024, ErrorMessage);
+        SkyConstantBuffer = Device->CreateConstantBuffer(1536, ErrorMessage);
         return SkyConstantBuffer != nullptr;
     }
 
