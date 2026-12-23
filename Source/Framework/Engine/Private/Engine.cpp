@@ -179,13 +179,15 @@ namespace ShadowEngine
             }
         }
 
-        const TextureAssetHandle Environment = Assets->LoadEnvironmentMap(
-            ConfigManager::Get().GetGlobalTextureSetting().EnvironmentMap,
-            ErrorMessage);
-        if (!Environment.IsValid())
+        const GlobalTextureSetting::Setting& Sky = ConfigManager::Get().GetGlobalTextureSetting();
+        if (Sky.Source == GlobalTextureSetting::SkySource::Hdr)
         {
-            Finalize();
-            return false;
+            const TextureAssetHandle Environment = Assets->LoadEnvironmentMap(Sky.EnvironmentMap, ErrorMessage);
+            if (!Environment.IsValid())
+            {
+                Finalize();
+                return false;
+            }
         }
 
         const std::string RendererName = ConfigManager::Get().GetRHISetting().Renderer;
