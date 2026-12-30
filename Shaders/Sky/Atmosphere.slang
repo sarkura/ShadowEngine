@@ -399,7 +399,7 @@ float3 AtmosphereRadiance(float3 Direction, float DiskPadding)
     }
 
     const float SkyLuma = dot(Scattered, float3(0.30, 0.59, 0.11));
-    Scattered = lerp(Scattered, SkyLuma.xxx, 0.46) * 1.85;
+    Scattered = lerp(Scattered, SkyLuma.xxx, 0.18) * 1.85;
 
     float CloudTransmittance = 1.0;
     float CloudDistance = 0.0;

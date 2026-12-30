@@ -22,7 +22,7 @@
     },
     "Cloud":
     {
-        "Coverage": 1.0,
+        "Coverage": 0.0,
         "Altitude": 5000.0,
         "Thickness": 10000.0,
         "Density": 0.008,
@@ -36,9 +36,9 @@
     },
     "Fog":
     {
-        "Density": 0.000016,
+        "Density": 0.000008,
         "Height": 320.0,
-        "Color": [0.46, 0.52, 0.60],
-        "MaxOpacity": 0.42
+        "Color": [0.72, 0.52, 0.40],
+        "MaxOpacity": 0.28
     }
 }
