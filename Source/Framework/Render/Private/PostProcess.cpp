@@ -30,7 +30,7 @@ namespace ShadowEngine
         ERHIFormat OutputFormat,
         std::string* ErrorMessage)
     {
-        static_assert(sizeof(PostGpuConstants) == 240);
+        static_assert(sizeof(PostGpuConstants) == 304);
         if (InWidth == 0 || InHeight == 0)
         {
             SetErrorMessage(ErrorMessage, "Post process requires a non-zero viewport");
@@ -103,7 +103,7 @@ namespace ShadowEngine
             }
 
             ClampSampler = Device.CreateClampSampler(ErrorMessage);
-            ConstantBuffer = Device.CreateConstantBuffer(256 * 16, ErrorMessage);
+            ConstantBuffer = Device.CreateConstantBuffer(512 * 16, ErrorMessage);
             if (ClampSampler == nullptr || ConstantBuffer == nullptr)
             {
                 return false;
@@ -266,8 +266,8 @@ namespace ShadowEngine
         RHIPipeline& Pipeline,
         const PostGpuConstants& Constants)
     {
-        static_assert(sizeof(PostGpuConstants) == 240);
-        static_assert(sizeof(PostGpuConstants) <= 256);
+        static_assert(sizeof(PostGpuConstants) == 304);
+        static_assert(sizeof(PostGpuConstants) <= 512);
         if (TargetTexture.Texture == nullptr || TargetTexture.UnorderedAccess == 0xffffffff || TargetTexture.Width == 0 ||
             TargetTexture.Height == 0)
         {
@@ -278,13 +278,13 @@ namespace ShadowEngine
         PostGpuConstants Written = Constants;
         Written.Output = TargetTexture.UnorderedAccess;
         const std::span<const uint8> Bytes(reinterpret_cast<const uint8*>(&Written), sizeof(Written));
-        if (ConstantBuffer == nullptr || ConstantSlot >= 16 || !ConstantBuffer->Update(ConstantSlot * 256, Bytes))
+        if (ConstantBuffer == nullptr || ConstantSlot >= 16 || !ConstantBuffer->Update(ConstantSlot * 512, Bytes))
         {
             Log::Error("Failed to write post constants");
             return false;
         }
 
-        const uint32 Offset = ConstantSlot * 256;
+        const uint32 Offset = ConstantSlot * 512;
         ++ConstantSlot;
         Commands.UseAsUnorderedAccess(*TargetTexture.Texture);
         Commands.SetPipeline(Pipeline);
@@ -303,6 +303,7 @@ namespace ShadowEngine
         InstanceScene& Instances,
         const float InverseViewProjection[16],
         const float PreviousViewProjection[16],
+        const float UnjitteredViewProjection[16],
         const float CameraPosition[3],
         uint32 InWidth,
         uint32 InHeight,
@@ -338,6 +339,7 @@ namespace ShadowEngine
         PostGpuConstants Constants{};
         std::memcpy(Constants.InverseViewProjection, InverseViewProjection, sizeof(Constants.InverseViewProjection));
         std::memcpy(Constants.PreviousViewProjection, PreviousViewProjection, sizeof(Constants.PreviousViewProjection));
+        std::memcpy(Constants.UnjitteredViewProjection, UnjitteredViewProjection, sizeof(Constants.UnjitteredViewProjection));
         Constants.CameraPosition[0] = CameraPosition[0];
         Constants.CameraPosition[1] = CameraPosition[1];
         Constants.CameraPosition[2] = CameraPosition[2];

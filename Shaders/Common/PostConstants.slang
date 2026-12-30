@@ -30,6 +30,7 @@ cbuffer PostConstants : register(b0)
     float ReservedFloat;
     uint PostFlags;
     uint Output;
+    float4x4 UnjitteredViewProjection;
 };
 
 static const uint PostFlagAutoExposure = 1;

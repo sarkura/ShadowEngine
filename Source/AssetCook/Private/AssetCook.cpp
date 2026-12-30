@@ -101,17 +101,54 @@ namespace ShadowEngine
                 Section.Vertices.size(),
                 sizeof(MeshVertex));
 
-            std::vector<MeshVertex> Fetched(Section.Vertices.size());
-            const size_t VertexCount = MeshOptimizerAdapter::OptimizeVertexFetch(
-                Fetched.data(),
-                Overdraw.data(),
-                Overdraw.size(),
-                Section.Vertices.data(),
-                Section.Vertices.size(),
-                sizeof(MeshVertex));
-            Fetched.resize(VertexCount);
-            Section.Vertices.swap(Fetched);
-            Section.Indices.swap(Overdraw);
+            if (Section.SkinWeights.empty())
+            {
+                std::vector<MeshVertex> Fetched(Section.Vertices.size());
+                const size_t VertexCount = MeshOptimizerAdapter::OptimizeVertexFetch(
+                    Fetched.data(),
+                    Overdraw.data(),
+                    Overdraw.size(),
+                    Section.Vertices.data(),
+                    Section.Vertices.size(),
+                    sizeof(MeshVertex));
+                Fetched.resize(VertexCount);
+                Section.Vertices.swap(Fetched);
+                Section.Indices.swap(Overdraw);
+            }
+            else
+            {
+                if (Section.SkinWeights.size() != Section.Vertices.size())
+                {
+                    SetError(ErrorMessage, "Skeletal mesh weights do not match vertices: " + SourcePath);
+                    return false;
+                }
+
+                std::vector<uint32> Remap(Section.Vertices.size());
+                const size_t VertexCount = MeshOptimizerAdapter::OptimizeVertexFetchRemap(
+                    Remap.data(),
+                    Overdraw.data(),
+                    Overdraw.size(),
+                    Section.Vertices.size());
+                std::vector<MeshVertex> Fetched(VertexCount);
+                std::vector<CookedSkinWeight> FetchedWeights(VertexCount);
+                std::vector<uint32> RemappedIndices(Overdraw.size());
+                MeshOptimizerAdapter::RemapVertexBuffer(
+                    Fetched.data(),
+                    Section.Vertices.data(),
+                    Section.Vertices.size(),
+                    sizeof(MeshVertex),
+                    Remap.data());
+                MeshOptimizerAdapter::RemapVertexBuffer(
+                    FetchedWeights.data(),
+                    Section.SkinWeights.data(),
+                    Section.SkinWeights.size(),
+                    sizeof(CookedSkinWeight),
+                    Remap.data());
+                MeshOptimizerAdapter::RemapIndexBuffer(RemappedIndices.data(), Overdraw.data(), Overdraw.size(), Remap.data());
+                Section.Vertices.swap(Fetched);
+                Section.SkinWeights.swap(FetchedWeights);
+                Section.Indices.swap(RemappedIndices);
+            }
 
             std::vector<uint32> MeshletIndices;
             std::vector<MeshletRecord> Records;
@@ -167,6 +204,7 @@ namespace ShadowEngine
             const std::string& SourcePath,
             CookedMeshSection& Section,
             bool bRequireTexCoord,
+            bool bRequireSkin,
             std::string* ErrorMessage)
         {
             const size_t Count = Primitive.Positions.size() / 3;
@@ -184,8 +222,18 @@ namespace ShadowEngine
             }
 
             const bool bHasNormals = Primitive.Normals.size() == Count * 3;
+            if (bRequireSkin && Primitive.SkinWeights.size() != Count)
+            {
+                SetError(ErrorMessage, "Skeletal mesh is missing joint weights: " + SourcePath);
+                return false;
+            }
+
             const uint32 BaseVertex = static_cast<uint32>(Section.Vertices.size());
             Section.Vertices.reserve(Section.Vertices.size() + Count);
+            if (bRequireSkin)
+            {
+                Section.SkinWeights.reserve(Section.SkinWeights.size() + Count);
+            }
             for (size_t VertexIndex = 0; VertexIndex < Count; ++VertexIndex)
             {
                 MeshVertex Vertex{};
@@ -203,6 +251,16 @@ namespace ShadowEngine
                     Vertex.TexCoord[1] = Primitive.TexCoords[VertexIndex * 2 + 1];
                 }
                 Section.Vertices.push_back(Vertex);
+                if (bRequireSkin)
+                {
+                    CookedSkinWeight Weight;
+                    for (int Index = 0; Index < 4; ++Index)
+                    {
+                        Weight.Joints[Index] = Primitive.SkinWeights[VertexIndex].Joints[Index];
+                        Weight.Weights[Index] = Primitive.SkinWeights[VertexIndex].Weights[Index];
+                    }
+                    Section.SkinWeights.push_back(Weight);
+                }
             }
 
             if (bHasTexCoords)
@@ -346,6 +404,87 @@ namespace ShadowEngine
                 Height = NextHeight;
             }
         }
+
+        bool CookLoadedMesh(
+            const std::string& SourcePath,
+            const std::vector<CGLTFMeshNode>& Nodes,
+            const std::vector<CookMeshSlot>& Slots,
+            bool bSkeletal,
+            CookedMesh& Mesh,
+            std::string* ErrorMessage)
+        {
+            Mesh.Kind = bSkeletal ? ECookedMeshKind::Skeletal : ECookedMeshKind::Static;
+            Mesh.Sections.clear();
+            Mesh.Joints.clear();
+            Mesh.Sections.reserve(Slots.size());
+            for (const CookMeshSlot& Slot : Slots)
+            {
+                CookedMeshSection Section;
+                Section.Slot = Slot.Slot;
+                Mesh.Sections.push_back(std::move(Section));
+            }
+
+            constexpr float IdentityWorld[16] = {
+                1.0F, 0.0F, 0.0F, 0.0F,
+                0.0F, 1.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 1.0F, 0.0F,
+                0.0F, 0.0F, 0.0F, 1.0F};
+
+            for (const CGLTFMeshNode& Node : Nodes)
+            {
+                for (const CGLTFPrimitive& Primitive : Node.Primitives)
+                {
+                    CookedMeshSection* Section = FindSection(Mesh.Sections, Primitive.MaterialSlot);
+                    if (Section == nullptr)
+                    {
+                        SetError(
+                            ErrorMessage,
+                            "Mesh primitive slot " + std::to_string(Primitive.MaterialSlot) + " has no material: " + SourcePath);
+                        return false;
+                    }
+
+                    const CookMeshSlot* Slot = nullptr;
+                    for (const CookMeshSlot& Candidate : Slots)
+                    {
+                        if (Candidate.Slot == Primitive.MaterialSlot)
+                        {
+                            Slot = &Candidate;
+                            break;
+                        }
+                    }
+
+                    if (Slot == nullptr)
+                    {
+                        SetError(
+                            ErrorMessage,
+                            "Mesh primitive slot " + std::to_string(Primitive.MaterialSlot) + " has no material: " + SourcePath);
+                        return false;
+                    }
+
+                    const float* World = bSkeletal ? IdentityWorld : Node.World;
+                    if (!AppendPrimitive(Primitive, World, SourcePath, *Section, Slot->bRequireTexCoord, bSkeletal, ErrorMessage))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            for (CookedMeshSection& Section : Mesh.Sections)
+            {
+                if (Section.Vertices.empty() || Section.Indices.empty())
+                {
+                    SetError(ErrorMessage, "Mesh material slot " + std::to_string(Section.Slot) + " has no triangles: " + SourcePath);
+                    return false;
+                }
+
+                if (!OptimizeSection(Section, SourcePath, ErrorMessage))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     bool CookMesh(
@@ -362,56 +501,44 @@ namespace ShadowEngine
         }
 
         CookedMesh Mesh;
-        Mesh.Sections.reserve(Slots.size());
-        for (const CookMeshSlot& Slot : Slots)
+        if (!CookLoadedMesh(SourcePath, Nodes, Slots, false, Mesh, ErrorMessage))
         {
-            CookedMeshSection Section;
-            Section.Slot = Slot.Slot;
-            Mesh.Sections.push_back(std::move(Section));
+            return false;
         }
 
-        for (const CGLTFMeshNode& Node : Nodes)
+        return SaveCookedMesh(Output, Mesh, ErrorMessage);
+    }
+
+    bool CookSkeletalMesh(
+        const std::filesystem::path& Source,
+        const std::vector<CookMeshSlot>& Slots,
+        const std::filesystem::path& Output,
+        std::string* ErrorMessage)
+    {
+        const std::string SourcePath = Source.generic_string();
+        CGLTFSkeletalMesh Loaded;
+        if (!CGLTFAdapter::LoadSkeletalMesh(SourcePath.c_str(), Loaded, ErrorMessage))
         {
-            for (const CGLTFPrimitive& Primitive : Node.Primitives)
-            {
-                CookedMeshSection* Section = FindSection(Mesh.Sections, Primitive.MaterialSlot);
-                if (Section == nullptr)
-                {
-                    SetError(
-                        ErrorMessage,
-                        "Mesh primitive slot " + std::to_string(Primitive.MaterialSlot) + " has no material: " + SourcePath);
-                    return false;
-                }
-
-                const CookMeshSlot* Slot = nullptr;
-                for (const CookMeshSlot& Candidate : Slots)
-                {
-                    if (Candidate.Slot == Primitive.MaterialSlot)
-                    {
-                        Slot = &Candidate;
-                        break;
-                    }
-                }
-
-                if (!AppendPrimitive(Primitive, Node.World, SourcePath, *Section, Slot->bRequireTexCoord, ErrorMessage))
-                {
-                    return false;
-                }
-            }
+            return false;
         }
 
-        for (CookedMeshSection& Section : Mesh.Sections)
+        CookedMesh Mesh;
+        if (!CookLoadedMesh(SourcePath, Loaded.Nodes, Slots, true, Mesh, ErrorMessage))
         {
-            if (Section.Vertices.empty() || Section.Indices.empty())
-            {
-                SetError(ErrorMessage, "Mesh material slot " + std::to_string(Section.Slot) + " has no triangles: " + SourcePath);
-                return false;
-            }
+            return false;
+        }
 
-            if (!OptimizeSection(Section, SourcePath, ErrorMessage))
+        Mesh.Joints.reserve(Loaded.Joints.size());
+        for (const CGLTFJoint& SourceJoint : Loaded.Joints)
+        {
+            CookedMeshJoint Joint;
+            Joint.Name = SourceJoint.Name;
+            Joint.Parent = SourceJoint.Parent;
+            for (int Index = 0; Index < 16; ++Index)
             {
-                return false;
+                Joint.InverseBind[Index] = SourceJoint.InverseBind[Index];
             }
+            Mesh.Joints.push_back(std::move(Joint));
         }
 
         return SaveCookedMesh(Output, Mesh, ErrorMessage);

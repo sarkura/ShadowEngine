@@ -43,6 +43,7 @@ namespace ShadowEngine
                 InstanceScene& Instances,
                 const float InverseViewProjection[16],
                 const float PreviousViewProjection[16],
+                const float UnjitteredViewProjection[16],
                 const float CameraPosition[3],
                 uint32 Width,
                 uint32 Height,
@@ -102,6 +103,7 @@ namespace ShadowEngine
                 float ReservedFloat;
                 uint32 PostFlags;
                 uint32 Output;
+                float UnjitteredViewProjection[16];
             };
 
             bool DrawCompute(

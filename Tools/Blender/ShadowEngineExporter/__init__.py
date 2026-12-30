@@ -93,11 +93,21 @@ def load_parent_map():
 
 
 def ensure_parent_groups():
+    # Extension register runs while bpy.data is still _RestrictData.
+    if not hasattr(bpy.data, "node_groups"):
+        return False
     if not PARENT_BLEND.is_file():
-        return
+        return True
     existing = set(bpy.data.node_groups.keys())
     with bpy.data.libraries.load(str(PARENT_BLEND), link=False) as (data_from, data_to):
         data_to.node_groups = [name for name in data_from.node_groups if name not in existing]
+    return True
+
+
+def ensure_parent_groups_later():
+    if ensure_parent_groups():
+        return None
+    return 0.1
 
 
 def parent_group(material, parents):
@@ -151,6 +161,33 @@ def to_engine_transform(matrix_world):
 
 def to_gltf_vector(vector):
     return Vector((vector.x, vector.z, -vector.y))
+
+
+def mesh_armature(obj):
+    for modifier in obj.modifiers:
+        if modifier.type == "ARMATURE" and modifier.object is not None and modifier.object.type == "ARMATURE":
+            return modifier.object
+    if obj.parent is not None and obj.parent.type == "ARMATURE":
+        return obj.parent
+    return None
+
+
+def mesh_is_skeletal(obj):
+    armature = mesh_armature(obj)
+    if armature is None:
+        return False
+    bone_names = {bone.name for bone in armature.data.bones}
+    return any(group.name in bone_names for group in obj.vertex_groups)
+
+
+def used_armatures(scene):
+    used = set()
+    for obj in scene.objects:
+        if obj.type == "MESH" and mesh_is_skeletal(obj):
+            armature = mesh_armature(obj)
+            if armature is not None:
+                used.add(armature)
+    return used
 
 
 def area_extents(light, matrix_world):
@@ -208,6 +245,7 @@ class SHADOWENGINE_OT_export_assets(Operator):
         return context.mode == "OBJECT"
 
     def execute(self, context):
+        ensure_parent_groups()
         try:
             parents = load_parent_map()
         except (OSError, json.JSONDecodeError) as error:
@@ -233,7 +271,7 @@ class SHADOWENGINE_OT_export_assets(Operator):
                 if re.search(r"\.\d{3}$", obj.name) is None:
                     source = obj
                     break
-            asset_path, warning = self.export_object(context, root, source, name, parents)
+            asset_path, warning = self.export_object(context, root, source, name, parents, objects)
             if asset_path is None:
                 self.report({"ERROR"}, warning)
                 return {"CANCELLED"}
@@ -261,50 +299,24 @@ class SHADOWENGINE_OT_export_assets(Operator):
         self.report({"INFO"}, message)
         return {"FINISHED"}
 
-    def export_object(self, context, root, obj, name, parents):
+    def export_object(self, context, root, obj, name, parents, objects):
         mesh_dir = ASSET_MESH / name / "Mesh"
         glb_relative = mesh_dir / f"{name}.glb"
         asset_relative = mesh_dir / f"{name}.asset.json"
         glb_path = root / glb_relative
         glb_path.parent.mkdir(parents=True, exist_ok=True)
 
-        view_layer = context.view_layer
-        previous_active = view_layer.objects.active
-        previous_selected = [item for item in context.selected_objects]
-        temporary = obj.copy()
-        temporary.data = obj.data
-        temporary.parent = None
-        temporary.matrix_world = Matrix.Identity(4)
-        context.collection.objects.link(temporary)
-        try:
-            for item in context.selectable_objects:
-                item.select_set(False)
-            temporary.select_set(True)
-            view_layer.objects.active = temporary
-            with context.temp_override(active_object=temporary, selected_objects=[temporary]):
-                result = bpy.ops.export_scene.gltf(
-                    filepath=str(glb_path),
-                    export_format="GLB",
-                    use_selection=True,
-                    export_yup=True,
-                    export_apply=True,
-                    export_materials="PLACEHOLDER",
-                    export_texcoords=True,
-                    export_normals=True,
-                    export_animations=False,
-                )
-        except Exception as error:
-            return None, f"glTF export failed for {obj.name}: {error}"
-        finally:
-            bpy.data.objects.remove(temporary)
-            for item in previous_selected:
-                if item.name in bpy.data.objects:
-                    item.select_set(True)
-            if previous_active is not None and previous_active.name in bpy.data.objects:
-                view_layer.objects.active = previous_active
+        skeletal = mesh_is_skeletal(obj)
+        mixed = [item.name for item in objects if mesh_is_skeletal(item) != skeletal]
+        if mixed:
+            return None, f"{name} mixes static and skeletal objects: {', '.join(mixed)}"
 
-        if "FINISHED" not in result:
-            return None, f"glTF export failed for {obj.name}"
+        if skeletal:
+            exported, export_error = self.export_skeletal_glb(context, obj, glb_path)
+        else:
+            exported, export_error = self.export_static_glb(context, obj, glb_path)
+        if not exported:
+            return None, export_error
 
         slots = list(obj.material_slots)
         if not slots:
@@ -325,10 +337,119 @@ class SHADOWENGINE_OT_export_assets(Operator):
 
         write_json(root / asset_relative, {
             "type": "Mesh",
+            "meshtype": "Skeletal" if skeletal else "Static",
             "source": relative_asset(glb_relative),
             "materials": materials,
         })
         return relative_asset(asset_relative), " ".join(warnings)
+
+    def export_static_glb(self, context, obj, glb_path):
+        view_layer = context.view_layer
+        previous_active = view_layer.objects.active
+        previous_selected = [item for item in context.selected_objects]
+        temporary = obj.copy()
+        temporary.data = obj.data
+        temporary.parent = None
+        temporary.matrix_world = Matrix.Identity(4)
+        context.collection.objects.link(temporary)
+        result = None
+        try:
+            for item in context.selectable_objects:
+                item.select_set(False)
+            temporary.select_set(True)
+            view_layer.objects.active = temporary
+            with context.temp_override(active_object=temporary, selected_objects=[temporary]):
+                result = bpy.ops.export_scene.gltf(
+                    filepath=str(glb_path),
+                    export_format="GLB",
+                    use_selection=True,
+                    export_yup=True,
+                    export_apply=True,
+                    export_materials="PLACEHOLDER",
+                    export_texcoords=True,
+                    export_normals=True,
+                    export_animations=False,
+                    export_skins=False,
+                )
+        except Exception as error:
+            return False, f"glTF export failed for {obj.name}: {error}"
+        finally:
+            bpy.data.objects.remove(temporary)
+            for item in previous_selected:
+                if item.name in bpy.data.objects:
+                    item.select_set(True)
+            if previous_active is not None and previous_active.name in bpy.data.objects:
+                view_layer.objects.active = previous_active
+
+        if result is None or "FINISHED" not in result:
+            return False, f"glTF export failed for {obj.name}"
+        return True, ""
+
+    def export_skeletal_glb(self, context, obj, glb_path):
+        armature = mesh_armature(obj)
+        if armature is None:
+            return False, f"Skeletal mesh {obj.name} has no armature"
+
+        view_layer = context.view_layer
+        previous_active = view_layer.objects.active
+        previous_selected = [item for item in context.selected_objects]
+        armature_copy = armature.copy()
+        armature_copy.data = armature.data
+        mesh_copy = obj.copy()
+        mesh_copy.data = obj.data
+        context.collection.objects.link(armature_copy)
+        context.collection.objects.link(mesh_copy)
+        result = None
+        try:
+            for modifier in mesh_copy.modifiers:
+                if modifier.type == "ARMATURE" and modifier.object == armature:
+                    modifier.object = armature_copy
+            relative = armature.matrix_world.inverted() @ obj.matrix_world
+            if obj.parent == armature:
+                mesh_copy.parent = armature_copy
+                mesh_copy.matrix_parent_inverse = obj.matrix_parent_inverse.copy()
+                mesh_copy.matrix_basis = obj.matrix_basis.copy()
+            else:
+                mesh_copy.parent = None
+            armature_copy.parent = None
+            armature_copy.matrix_world = Matrix.Identity(4)
+            if obj.parent != armature:
+                mesh_copy.matrix_world = relative
+
+            for item in context.selectable_objects:
+                item.select_set(False)
+            armature_copy.select_set(True)
+            mesh_copy.select_set(True)
+            view_layer.objects.active = mesh_copy
+            with context.temp_override(active_object=mesh_copy, selected_objects=[armature_copy, mesh_copy]):
+                result = bpy.ops.export_scene.gltf(
+                    filepath=str(glb_path),
+                    export_format="GLB",
+                    use_selection=True,
+                    export_yup=True,
+                    export_apply=False,
+                    export_materials="PLACEHOLDER",
+                    export_texcoords=True,
+                    export_normals=True,
+                    export_animations=False,
+                    export_skins=True,
+                    export_rest_position_armature=True,
+                    export_all_influences=True,
+                )
+        except Exception as error:
+            return False, f"glTF export failed for {obj.name}: {error}"
+        finally:
+            bpy.data.objects.remove(mesh_copy)
+            bpy.data.objects.remove(armature_copy)
+            for item in previous_selected:
+                if item.name in bpy.data.objects:
+                    item.select_set(True)
+            if previous_active is not None and previous_active.name in bpy.data.objects:
+                view_layer.objects.active = previous_active
+
+        if result is None or "FINISHED" not in result:
+            return False, f"glTF export failed for {obj.name}"
+        return True, ""
 
     def write_material(self, root, material_relative, material, parents):
         label = material.name if material is not None else "empty"
@@ -478,8 +599,11 @@ def export_lights(context, point_radius, point_energy_scale):
 
 def skipped_objects(scene):
     grouped = {}
+    exported_armatures = used_armatures(scene)
     for obj in scene.objects:
         if obj.type == "MESH":
+            continue
+        if obj.type == "ARMATURE" and obj in exported_armatures:
             continue
         if obj.type == "LIGHT" and obj.data.type in {"SUN", "POINT", "AREA"}:
             continue
@@ -594,10 +718,13 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_file_export.append(menu_export)
-    ensure_parent_groups()
+    if not ensure_parent_groups():
+        bpy.app.timers.register(ensure_parent_groups_later, first_interval=0.0)
 
 
 def unregister():
+    if bpy.app.timers.is_registered(ensure_parent_groups_later):
+        bpy.app.timers.unregister(ensure_parent_groups_later)
     bpy.types.TOPBAR_MT_file_export.remove(menu_export)
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

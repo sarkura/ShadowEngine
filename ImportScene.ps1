@@ -11,5 +11,13 @@ if (-not (Test-Path $Tool)) {
     exit 1
 }
 
+# AssetImportTool.exe needs the UCRT64 runtime. Ordinary PowerShell does not put it on PATH.
+$UcrtBin = "C:\msys64\ucrt64\bin"
+if (-not (Test-Path (Join-Path $UcrtBin "libstdc++-6.dll")) -or -not (Test-Path (Join-Path $UcrtBin "libgcc_s_seh-1.dll"))) {
+    Write-Error "Cannot find libstdc++-6.dll and libgcc_s_seh-1.dll in $UcrtBin."
+    exit 1
+}
+$env:PATH = "$UcrtBin;" + $env:PATH
+
 & $Tool scene $ExportDirectory $ProjectRoot
 exit $LASTEXITCODE

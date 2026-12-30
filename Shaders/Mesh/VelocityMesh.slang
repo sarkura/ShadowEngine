@@ -49,9 +49,10 @@ void MeshMain(
         const float4 Position = float4(Input.Position, 1.0);
         const float4 WorldPosition = mul(DrawInstance.World, Position);
         const float4 CurrentClip = mul(PerObject.ViewProjection, WorldPosition);
+        const float4 UnjitteredClip = mul(PerObject.UnjitteredViewProjection, WorldPosition);
         const float4 PreviousClip = mul(PerObject.PreviousViewProjection, mul(DrawInstance.PreviousWorld, Position));
         Output.Position = CurrentClip;
-        Output.CurrentUv = ClipToUv(CurrentClip);
+        Output.CurrentUv = ClipToUv(UnjitteredClip);
         Output.PreviousUv = ClipToUv(PreviousClip);
         Vertices[GroupThread] = Output;
     }

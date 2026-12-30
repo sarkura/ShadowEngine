@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <fstream>
+#include <string>
 #include <utility>
 
 namespace ShadowEngine
@@ -11,6 +12,8 @@ namespace ShadowEngine
         constexpr uint32 MeshMagic = 0x534D4553;
         constexpr uint32 TextureMagic = 0x58544553;
         constexpr uint32 MeshCookedVersion = 2;
+        constexpr uint32 MeshSkeletalVersion = 3;
+        constexpr uint32 MaxJointNameBytes = 4096;
         static_assert(sizeof(Meshlet) == 56);
         constexpr uint32 TextureCookedVersion = 1;
 
@@ -52,6 +55,80 @@ namespace ShadowEngine
             Output.replace_extension(Extension);
             return Output;
         }
+
+        bool WriteString(std::ostream& Output, const std::string& Value)
+        {
+            const uint32 Length = static_cast<uint32>(Value.size());
+            return WritePod(Output, Length) && (Length == 0 || WriteValue(Output, Value.data(), Length));
+        }
+
+        bool ReadString(std::istream& Input, std::string& Value)
+        {
+            uint32 Length = 0;
+            if (!ReadPod(Input, Length) || Length > MaxJointNameBytes)
+            {
+                return false;
+            }
+
+            Value.assign(Length, '\0');
+            return Length == 0 || ReadValue(Input, Value.data(), Length);
+        }
+
+        bool WriteSections(std::ostream& Output, const CookedMesh& Mesh)
+        {
+            for (const CookedMeshSection& Section : Mesh.Sections)
+            {
+                const uint32 Flags = Section.bHasTexCoords ? 1U : 0U;
+                const uint32 VertexCount = static_cast<uint32>(Section.Vertices.size());
+                const uint32 IndexCount = static_cast<uint32>(Section.Indices.size());
+                const uint32 MeshletCount = static_cast<uint32>(Section.Meshlets.size());
+                if (!WritePod(Output, Section.Slot) ||
+                    !WritePod(Output, Flags) ||
+                    !WritePod(Output, VertexCount) ||
+                    !WritePod(Output, IndexCount) ||
+                    !WritePod(Output, MeshletCount) ||
+                    !WriteValue(Output, Section.Vertices.data(), Section.Vertices.size() * sizeof(MeshVertex)) ||
+                    !WriteValue(Output, Section.Indices.data(), Section.Indices.size() * sizeof(uint32)) ||
+                    !WriteValue(Output, Section.Meshlets.data(), Section.Meshlets.size() * sizeof(Meshlet)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        bool WriteSkeleton(std::ostream& Output, const CookedMesh& Mesh)
+        {
+            const uint32 JointCount = static_cast<uint32>(Mesh.Joints.size());
+            if (!WritePod(Output, JointCount))
+            {
+                return false;
+            }
+
+            for (const CookedMeshJoint& Joint : Mesh.Joints)
+            {
+                if (!WriteString(Output, Joint.Name) ||
+                    !WritePod(Output, Joint.Parent) ||
+                    !WriteValue(Output, Joint.InverseBind, sizeof(Joint.InverseBind)))
+                {
+                    return false;
+                }
+            }
+
+            for (const CookedMeshSection& Section : Mesh.Sections)
+            {
+                const uint32 WeightCount = static_cast<uint32>(Section.SkinWeights.size());
+                if (WeightCount != Section.Vertices.size() ||
+                    !WritePod(Output, WeightCount) ||
+                    !WriteValue(Output, Section.SkinWeights.data(), Section.SkinWeights.size() * sizeof(CookedSkinWeight)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     std::filesystem::path CookedMeshPath(const std::filesystem::path& Source)
@@ -76,30 +153,34 @@ namespace ShadowEngine
         }
 
         const uint32 SectionCount = static_cast<uint32>(Mesh.Sections.size());
-        if (!WritePod(Output, MeshMagic) || !WritePod(Output, MeshCookedVersion) || !WritePod(Output, SectionCount))
+        const bool bSkeletal = Mesh.Kind == ECookedMeshKind::Skeletal;
+        const uint32 Version = bSkeletal ? MeshSkeletalVersion : MeshCookedVersion;
+        if (bSkeletal && Mesh.Joints.empty())
+        {
+            SetError(ErrorMessage, "Skeletal cooked mesh has no joints: " + Path.generic_string());
+            return false;
+        }
+
+        if (!WritePod(Output, MeshMagic) || !WritePod(Output, Version))
         {
             SetError(ErrorMessage, "Unable to write cooked mesh: " + Path.generic_string());
             return false;
         }
 
-        for (const CookedMeshSection& Section : Mesh.Sections)
+        if (bSkeletal)
         {
-            const uint32 Flags = Section.bHasTexCoords ? 1U : 0U;
-            const uint32 VertexCount = static_cast<uint32>(Section.Vertices.size());
-            const uint32 IndexCount = static_cast<uint32>(Section.Indices.size());
-            const uint32 MeshletCount = static_cast<uint32>(Section.Meshlets.size());
-            if (!WritePod(Output, Section.Slot) ||
-                !WritePod(Output, Flags) ||
-                !WritePod(Output, VertexCount) ||
-                !WritePod(Output, IndexCount) ||
-                !WritePod(Output, MeshletCount) ||
-                !WriteValue(Output, Section.Vertices.data(), Section.Vertices.size() * sizeof(MeshVertex)) ||
-                !WriteValue(Output, Section.Indices.data(), Section.Indices.size() * sizeof(uint32)) ||
-                !WriteValue(Output, Section.Meshlets.data(), Section.Meshlets.size() * sizeof(Meshlet)))
+            const uint32 Kind = 1;
+            if (!WritePod(Output, Kind))
             {
                 SetError(ErrorMessage, "Unable to write cooked mesh: " + Path.generic_string());
                 return false;
             }
+        }
+
+        if (!WritePod(Output, SectionCount) || !WriteSections(Output, Mesh) || (bSkeletal && !WriteSkeleton(Output, Mesh)))
+        {
+            SetError(ErrorMessage, "Unable to write cooked mesh: " + Path.generic_string());
+            return false;
         }
 
         return true;
@@ -116,13 +197,29 @@ namespace ShadowEngine
 
         uint32 Magic = 0;
         uint32 Version = 0;
+        uint32 Kind = 0;
         uint32 SectionCount = 0;
-        if (!ReadPod(Input, Magic) || Magic != MeshMagic || !ReadPod(Input, Version) || (Version != 1 && Version != MeshCookedVersion) || !ReadPod(Input, SectionCount))
+        if (!ReadPod(Input, Magic) || Magic != MeshMagic || !ReadPod(Input, Version) ||
+            (Version != 1 && Version != MeshCookedVersion && Version != MeshSkeletalVersion))
         {
             SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
             return false;
         }
 
+        if (Version == MeshSkeletalVersion && (!ReadPod(Input, Kind) || Kind != 1))
+        {
+            SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+            return false;
+        }
+
+        if (!ReadPod(Input, SectionCount))
+        {
+            SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+            return false;
+        }
+
+        Mesh.Kind = Version == MeshSkeletalVersion ? ECookedMeshKind::Skeletal : ECookedMeshKind::Static;
+        Mesh.Joints.clear();
         Mesh.Sections.clear();
         Mesh.Sections.reserve(SectionCount);
         for (uint32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
@@ -138,7 +235,7 @@ namespace ShadowEngine
                 return false;
             }
 
-            if (Version == MeshCookedVersion && !ReadPod(Input, MeshletCount))
+            if ((Version == MeshCookedVersion || Version == MeshSkeletalVersion) && !ReadPod(Input, MeshletCount))
             {
                 SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
                 return false;
@@ -157,6 +254,61 @@ namespace ShadowEngine
             }
 
             Mesh.Sections.push_back(std::move(Section));
+        }
+
+        if (Version != MeshSkeletalVersion)
+        {
+            return true;
+        }
+
+        uint32 JointCount = 0;
+        if (!ReadPod(Input, JointCount) || JointCount == 0 || JointCount > 65535)
+        {
+            SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+            return false;
+        }
+
+        Mesh.Joints.resize(JointCount);
+        for (CookedMeshJoint& Joint : Mesh.Joints)
+        {
+            if (!ReadString(Input, Joint.Name) ||
+                !ReadPod(Input, Joint.Parent) ||
+                !ReadValue(Input, Joint.InverseBind, sizeof(Joint.InverseBind)) ||
+                Joint.Parent < -1 ||
+                Joint.Parent >= static_cast<int32>(JointCount))
+            {
+                SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+                return false;
+            }
+        }
+
+        for (CookedMeshSection& Section : Mesh.Sections)
+        {
+            uint32 WeightCount = 0;
+            if (!ReadPod(Input, WeightCount) || WeightCount != Section.Vertices.size())
+            {
+                SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+                return false;
+            }
+
+            Section.SkinWeights.resize(WeightCount);
+            if (WeightCount > 0 && !ReadValue(Input, Section.SkinWeights.data(), Section.SkinWeights.size() * sizeof(CookedSkinWeight)))
+            {
+                SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+                return false;
+            }
+
+            for (const CookedSkinWeight& Weight : Section.SkinWeights)
+            {
+                for (uint16 JointIndex : Weight.Joints)
+                {
+                    if (JointIndex >= JointCount)
+                    {
+                        SetError(ErrorMessage, "Cooked mesh is invalid: " + Path.generic_string());
+                        return false;
+                    }
+                }
+            }
         }
 
         return true;

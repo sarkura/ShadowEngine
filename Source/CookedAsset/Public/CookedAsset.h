@@ -32,6 +32,31 @@ namespace ShadowEngine
         float ConeCutoff = 1.0F;
     };
 
+    enum class ECookedMeshKind : uint8
+    {
+        Static,
+        Skeletal
+    };
+
+    struct CookedMeshJoint
+    {
+        std::string Name;
+        int32 Parent = -1;
+        float InverseBind[16] = {
+            1.0F, 0.0F, 0.0F, 0.0F,
+            0.0F, 1.0F, 0.0F, 0.0F,
+            0.0F, 0.0F, 1.0F, 0.0F,
+            0.0F, 0.0F, 0.0F, 1.0F};
+    };
+
+    struct CookedSkinWeight
+    {
+        uint16 Joints[4] = {};
+        float Weights[4] = {};
+    };
+
+    static_assert(sizeof(CookedSkinWeight) == 24);
+
     struct CookedMeshSection
     {
         uint32 Slot = 0;
@@ -39,11 +64,14 @@ namespace ShadowEngine
         std::vector<MeshVertex> Vertices;
         std::vector<uint32> Indices;
         std::vector<Meshlet> Meshlets;
+        std::vector<CookedSkinWeight> SkinWeights;
     };
 
     struct CookedMesh
     {
+        ECookedMeshKind Kind = ECookedMeshKind::Static;
         std::vector<CookedMeshSection> Sections;
+        std::vector<CookedMeshJoint> Joints;
     };
 
     struct CookedTextureMip

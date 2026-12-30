@@ -30,9 +30,10 @@ VelocityOutput VertexMain(VelocityInput Input)
     VelocityOutput Output;
     const float4 Position = float4(Input.Position, 1.0);
     const float4 CurrentClip = mul(PerObject.ViewProjection, mul(PerObject.World, Position));
+    const float4 UnjitteredClip = mul(PerObject.UnjitteredViewProjection, mul(PerObject.World, Position));
     const float4 PreviousClip = mul(PerObject.PreviousViewProjection, mul(PerObject.PreviousWorld, Position));
     Output.Position = CurrentClip;
-    Output.CurrentUv = ClipToUv(CurrentClip);
+    Output.CurrentUv = ClipToUv(UnjitteredClip);
     Output.PreviousUv = ClipToUv(PreviousClip);
     return Output;
 }

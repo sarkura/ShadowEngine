@@ -20,6 +20,12 @@ namespace ShadowEngine
         const std::filesystem::path& Output,
         std::string* ErrorMessage);
 
+    [[nodiscard]] bool CookSkeletalMesh(
+        const std::filesystem::path& Source,
+        const std::vector<CookMeshSlot>& Slots,
+        const std::filesystem::path& Output,
+        std::string* ErrorMessage);
+
     [[nodiscard]] bool RebuildMeshlets(const std::filesystem::path& CookedPath, std::string* ErrorMessage);
 
     [[nodiscard]] bool CookTexture(

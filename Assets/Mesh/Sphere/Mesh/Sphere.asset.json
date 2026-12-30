@@ -1,6 +1,7 @@
 {
     "type": "Mesh",
-    "source": "Assets/Mesh/Sphere/Mesh/Sphere.glb",
+    "meshtype": "Static",
+    "source": "Assets/Mesh/Sphere/Mesh/Sphere.semesh",
 
     "materials": [
         {

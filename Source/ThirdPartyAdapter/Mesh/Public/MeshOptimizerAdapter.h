@@ -37,6 +37,9 @@ namespace ShadowEngine
                 const void* Vertices,
                 size_t VertexCount,
                 size_t VertexSize);
+            static size_t OptimizeVertexFetchRemap(uint32* Remap, const uint32* Indices, size_t IndexCount, size_t VertexCount);
+            static void RemapVertexBuffer(void* Destination, const void* Vertices, size_t VertexCount, size_t VertexSize, const uint32* Remap);
+            static void RemapIndexBuffer(uint32* Destination, const uint32* Indices, size_t IndexCount, const uint32* Remap);
             static bool BuildMeshlets(
                 const uint32* Indices,
                 size_t IndexCount,

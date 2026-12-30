@@ -1,6 +1,7 @@
 {
     "type": "Mesh",
-    "source": "Assets/Mesh/Plane/Mesh/Plane.glb",
+    "meshtype": "Static",
+    "source": "Assets/Mesh/Plane/Mesh/Plane.semesh",
 
     "materials": [
         {

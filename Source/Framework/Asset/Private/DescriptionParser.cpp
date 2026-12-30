@@ -430,8 +430,8 @@ namespace ShadowEngine
             return false;
         }
 
-        const char* const Members[] = {"type", "source", "materials"};
-        if (!RequireMembers(Document, FilePath, "Mesh description", Members, 3, ErrorMessage))
+        const char* const Members[] = {"type", "meshtype", "source", "materials"};
+        if (!RequireMembers(Document, FilePath, "Mesh description", Members, 4, ErrorMessage))
         {
             return false;
         }
@@ -443,10 +443,42 @@ namespace ShadowEngine
             return false;
         }
 
+        const RapidJSONValue& Kind = Document["meshtype"];
+        if (!Kind.IsString())
+        {
+            SetErrorMessage(ErrorMessage, "Mesh description meshtype must be Static or Skeletal: " + FilePath.generic_string());
+            return false;
+        }
+
+        const std::string KindName = Kind.GetString();
+        MeshDescription Parsed;
+        if (KindName == "Static")
+        {
+            Parsed.Kind = EMeshDescriptionKind::Static;
+        }
+        else if (KindName == "Skeletal")
+        {
+            Parsed.Kind = EMeshDescriptionKind::Skeletal;
+        }
+        else
+        {
+            SetErrorMessage(ErrorMessage, "Mesh description meshtype must be Static or Skeletal: " + FilePath.generic_string());
+            return false;
+        }
+
         const RapidJSONValue& Source = Document["source"];
         if (!Source.IsString() || Source.GetStringLength() == 0)
         {
             SetErrorMessage(ErrorMessage, "Mesh description source must be a path: " + FilePath.generic_string());
+            return false;
+        }
+
+        const std::string SourcePath = Source.GetString();
+        constexpr std::string_view MeshSuffix = ".semesh";
+        if (SourcePath.size() < MeshSuffix.size() ||
+            SourcePath.compare(SourcePath.size() - MeshSuffix.size(), MeshSuffix.size(), MeshSuffix) != 0)
+        {
+            SetErrorMessage(ErrorMessage, "Mesh description source must be a .semesh path: " + FilePath.generic_string());
             return false;
         }
 
@@ -460,7 +492,6 @@ namespace ShadowEngine
         }
 
         const char* const SlotMembers[] = {"slot", "material"};
-        MeshDescription Parsed;
         Parsed.Materials.reserve(Materials.Size());
         for (size_t Index = 0; Index < Materials.Size(); ++Index)
         {
@@ -622,6 +653,15 @@ namespace ShadowEngine
         if (!Source.IsString() || Source.GetStringLength() == 0)
         {
             SetErrorMessage(ErrorMessage, "Texture description Source must be a path: " + FilePath.generic_string());
+            return false;
+        }
+
+        const std::string SourcePath = Source.GetString();
+        constexpr std::string_view TextureSuffix = ".setex";
+        if (SourcePath.size() < TextureSuffix.size() ||
+            SourcePath.compare(SourcePath.size() - TextureSuffix.size(), TextureSuffix.size(), TextureSuffix) != 0)
+        {
+            SetErrorMessage(ErrorMessage, "Texture description Source must be a .setex path: " + FilePath.generic_string());
             return false;
         }
 

@@ -33,6 +33,21 @@ namespace ShadowEngine
         return meshopt_optimizeVertexFetch(Destination, Indices, IndexCount, Vertices, VertexCount, VertexSize);
     }
 
+    size_t MeshOptimizerAdapter::OptimizeVertexFetchRemap(uint32* Remap, const uint32* Indices, size_t IndexCount, size_t VertexCount)
+    {
+        return meshopt_optimizeVertexFetchRemap(Remap, Indices, IndexCount, VertexCount);
+    }
+
+    void MeshOptimizerAdapter::RemapVertexBuffer(void* Destination, const void* Vertices, size_t VertexCount, size_t VertexSize, const uint32* Remap)
+    {
+        meshopt_remapVertexBuffer(Destination, Vertices, VertexCount, VertexSize, Remap);
+    }
+
+    void MeshOptimizerAdapter::RemapIndexBuffer(uint32* Destination, const uint32* Indices, size_t IndexCount, const uint32* Remap)
+    {
+        meshopt_remapIndexBuffer(Destination, Indices, IndexCount, Remap);
+    }
+
     bool MeshOptimizerAdapter::BuildMeshlets(
         const uint32* Indices,
         size_t IndexCount,

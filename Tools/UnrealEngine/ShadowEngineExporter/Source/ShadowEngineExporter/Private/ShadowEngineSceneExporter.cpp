@@ -1,12 +1,15 @@
 #include "ShadowEngineSceneExporter.h"
 
+#include "Animation/SkeletalMeshActor.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/RectLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
@@ -498,13 +501,14 @@ namespace
 
 	bool ExportMeshAsset(
 		const FString& ExportRoot,
-		UStaticMesh* Mesh,
+		UObject* Mesh,
+		const TCHAR* MeshType,
 		const TArray<UMaterialInterface*>& Materials,
 		const TArray<FString>& ActorLabels,
 		const FString& MeshFolder,
 		const FString& AssetName,
 		const FParentSet& Parents,
-		TMap<UStaticMesh*, FString>& GlbPaths,
+		TMap<UObject*, FString>& GlbPaths,
 		TSet<FString>& MaterialNames,
 		FString& OutAssetPath,
 		TArray<FString>& Warnings)
@@ -521,6 +525,7 @@ namespace
 			const FString GlbAbsolute = ToDisk(ExportRoot, GlbPath);
 			IFileManager::Get().MakeDirectory(*FPaths::GetPath(GlbAbsolute), true);
 
+			const bool bSkeletal = FCString::Strcmp(MeshType, TEXT("Skeletal")) == 0;
 			UGLTFExportOptions* Options = NewObject<UGLTFExportOptions>();
 			Options->ExportUniformScale = 0.01f;
 			Options->TextureImageFormat = EGLTFTextureImageFormat::None;
@@ -529,6 +534,10 @@ namespace
 			Options->bExportLights = false;
 			Options->bExportCameras = false;
 			Options->bExportPreviewMesh = false;
+			Options->bExportVertexSkinWeights = bSkeletal;
+			Options->bExportAnimationSequences = false;
+			Options->bExportMorphTargets = false;
+			Options->bMakeSkinnedMeshesRoot = bSkeletal;
 
 			FGLTFExportMessages Messages;
 			TSet<AActor*> SelectedActors;
@@ -610,6 +619,7 @@ namespace
 
 		TSharedRef<FJsonObject> Asset = MakeShared<FJsonObject>();
 		Asset->SetStringField(TEXT("type"), TEXT("Mesh"));
+		Asset->SetStringField(TEXT("meshtype"), MeshType);
 		Asset->SetStringField(TEXT("source"), GlbPath);
 		Asset->SetArrayField(TEXT("materials"), MaterialEntries);
 		return SaveJson(ToDisk(ExportRoot, OutAssetPath), Asset);
@@ -786,7 +796,8 @@ void FShadowEngineSceneExporter::ExportAssets()
 
 	struct FMeshGroup
 	{
-		UStaticMesh* Mesh = nullptr;
+		UObject* Mesh = nullptr;
+		const TCHAR* MeshType = TEXT("Static");
 		TArray<UMaterialInterface*> Materials;
 		TArray<FString> ActorLabels;
 		TArray<FEngineTransform> Transforms;
@@ -798,17 +809,10 @@ void FShadowEngineSceneExporter::ExportAssets()
 	TMap<FString, int32> GroupIndex;
 	TArray<FMeshGroup> Groups;
 	int32 InstanceCount = 0;
-	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	auto AddMeshInstance = [&](UObject* Mesh, const TCHAR* MeshType, UMeshComponent* Component, const FString& ActorLabel)
 	{
-		UStaticMeshComponent* Component = It->GetStaticMeshComponent();
-		UStaticMesh* Mesh = Component != nullptr ? Component->GetStaticMesh() : nullptr;
-		if (Mesh == nullptr)
-		{
-			continue;
-		}
-
 		const int32 SlotCount = FMath::Max(Component->GetNumMaterials(), 1);
-		FString Key = Mesh->GetPathName();
+		FString Key = FString(MeshType) + TEXT("\n") + Mesh->GetPathName();
 		TArray<UMaterialInterface*> Materials;
 		Materials.Reserve(SlotCount);
 		for (int32 Slot = 0; Slot < SlotCount; ++Slot)
@@ -828,21 +832,46 @@ void FShadowEngineSceneExporter::ExportAssets()
 		{
 			FMeshGroup& Added = Groups.AddDefaulted_GetRef();
 			Added.Mesh = Mesh;
+			Added.MeshType = MeshType;
 			Added.Materials = Materials;
 			Index = Groups.Num() - 1;
 			GroupIndex.Add(Key, Index);
 		}
-		Groups[Index].ActorLabels.Add(It->GetActorLabel());
+		Groups[Index].ActorLabels.Add(ActorLabel);
 		Groups[Index].Transforms.Add(ConvertTransform(Component->GetComponentTransform()));
 		++InstanceCount;
+	};
+
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		UStaticMeshComponent* Component = It->GetStaticMeshComponent();
+		UStaticMesh* Mesh = Component != nullptr ? Component->GetStaticMesh() : nullptr;
+		if (Mesh == nullptr)
+		{
+			continue;
+		}
+
+		AddMeshInstance(Mesh, TEXT("Static"), Component, It->GetActorLabel());
+	}
+
+	for (TActorIterator<ASkeletalMeshActor> It(World); It; ++It)
+	{
+		USkeletalMeshComponent* Component = It->GetSkeletalMeshComponent();
+		USkeletalMesh* Mesh = Component != nullptr ? Component->GetSkeletalMeshAsset() : nullptr;
+		if (Mesh == nullptr)
+		{
+			continue;
+		}
+
+		AddMeshInstance(Mesh, TEXT("Skeletal"), Component, It->GetActorLabel());
 	}
 
 	TSharedRef<FJsonObject> MeshObject = MakeShared<FJsonObject>();
 	TSet<FString> MeshNames;
-	TMap<UStaticMesh*, FString> MeshFolders;
-	TMap<UStaticMesh*, int32> AssetCounts;
-	TMap<UStaticMesh*, FString> GlbPaths;
-	TMap<UStaticMesh*, TSet<FString>> MaterialNames;
+	TMap<UObject*, FString> MeshFolders;
+	TMap<UObject*, int32> AssetCounts;
+	TMap<UObject*, FString> GlbPaths;
+	TMap<UObject*, TSet<FString>> MaterialNames;
 	for (const FMeshGroup& Group : Groups)
 	{
 		FString& Folder = MeshFolders.FindOrAdd(Group.Mesh);
@@ -858,6 +887,7 @@ void FShadowEngineSceneExporter::ExportAssets()
 		if (!ExportMeshAsset(
 				ExportRoot,
 				Group.Mesh,
+				Group.MeshType,
 				Group.Materials,
 				Group.ActorLabels,
 				Folder,

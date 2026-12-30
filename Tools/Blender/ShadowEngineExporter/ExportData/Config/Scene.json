@@ -102,6 +102,27 @@
                     ]
                 }
             }
+        ],
+        "Assets/Mesh/Triangle/Mesh/Triangle.asset.json": [
+            {
+                "Transform": {
+                    "Translation": [
+                        0.268296,
+                        0.5,
+                        2.484175
+                    ],
+                    "Rotation": [
+                        0.118003,
+                        0.547029,
+                        1.176933
+                    ],
+                    "Scale": [
+                        3.0,
+                        3.0,
+                        3.0
+                    ]
+                }
+            }
         ]
     }
 }

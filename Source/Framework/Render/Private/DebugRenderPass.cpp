@@ -43,12 +43,13 @@ namespace ShadowEngine
             uint32 DirectLightCount;
             uint32 DirectPad0;
             uint32 DirectPad1;
+            float UnjitteredViewProjection[16];
         };
     }
 
     bool DebugRenderPass::Execute(const RenderQueue& Queue, const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuObjectConstants) == 384);
+        static_assert(sizeof(GpuObjectConstants) == 448);
         static_assert(sizeof(GpuObjectConstants) <= 1024);
         if (Context.Device == nullptr || Context.SwapChain == nullptr || Context.CommandList == nullptr ||
             Context.ConstantBuffer == nullptr || Context.DepthBuffer == nullptr || Context.Assets == nullptr ||
@@ -111,6 +112,7 @@ namespace ShadowEngine
             std::memcpy(Slot.NormalMatrix, Item.NormalMatrix, sizeof(Slot.NormalMatrix));
             std::memcpy(Slot.PreviousViewProjection, Slot.ViewProjection, sizeof(Slot.PreviousViewProjection));
             std::memcpy(Slot.PreviousWorld, Slot.World, sizeof(Slot.PreviousWorld));
+            std::memcpy(Slot.UnjitteredViewProjection, Slot.ViewProjection, sizeof(Slot.UnjitteredViewProjection));
             Slot.DirectLightBuffer = Context.DirectLightBuffer;
             Slot.DirectLightCount = Context.DirectLightCount;
             const auto ResolveTexture = [&](TextureAssetHandle Handle, uint32& DescriptorIndex) -> bool

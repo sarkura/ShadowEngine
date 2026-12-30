@@ -84,6 +84,67 @@ namespace
         return true;
     }
 
+    bool WriteMeshDescription(
+        const std::filesystem::path& Destination,
+        const std::string& MeshType,
+        const std::filesystem::path& CookedSource,
+        const ShadowEngine::RapidJSONValue& Materials,
+        std::string* ErrorMessage)
+    {
+        std::error_code Error;
+        std::filesystem::create_directories(Destination.parent_path(), Error);
+        std::ofstream Output(Destination, std::ios::binary | std::ios::trunc);
+        if (!Output)
+        {
+            if (ErrorMessage != nullptr)
+            {
+                *ErrorMessage = "Unable to write " + Destination.generic_string();
+            }
+            return false;
+        }
+
+        Output << "{\n"
+               << "    \"type\": \"Mesh\",\n"
+               << "    \"meshtype\": \"" << MeshType << "\",\n"
+               << "    \"source\": \"" << CookedSource.generic_string() << "\",\n"
+               << "    \"materials\": [\n";
+        for (size_t Index = 0; Index < Materials.Size(); ++Index)
+        {
+            const ShadowEngine::RapidJSONValue Item = Materials[Index];
+            if (!Item.IsObject() || !Item.HasMember("slot") || !Item.HasMember("material") ||
+                !Item["slot"].IsUint() || !Item["material"].IsString())
+            {
+                if (ErrorMessage != nullptr)
+                {
+                    *ErrorMessage = "Mesh description is invalid: " + Destination.generic_string();
+                }
+                return false;
+            }
+
+            Output << "        {\n"
+                   << "            \"slot\": " << Item["slot"].GetUint() << ",\n"
+                   << "            \"material\": \"" << Item["material"].GetString() << "\"\n"
+                   << "        }";
+            if (Index + 1 < Materials.Size())
+            {
+                Output << ",";
+            }
+            Output << "\n";
+        }
+        Output << "    ]\n"
+               << "}\n";
+        if (!Output)
+        {
+            if (ErrorMessage != nullptr)
+            {
+                *ErrorMessage = "Unable to write " + Destination.generic_string();
+            }
+            return false;
+        }
+
+        return true;
+    }
+
     bool MaterialUsesTexture(const std::filesystem::path& Path)
     {
         std::string Text;
@@ -166,7 +227,7 @@ namespace
                 }
 
                 ShadowEngine::RapidJSONDocument Document;
-                if (!Document.Parse(Text.data(), Text.size(), &Error) || !Document.IsObject() || !Document.HasMember("source") || !Document.HasMember("materials"))
+                if (!Document.Parse(Text.data(), Text.size(), &Error) || !Document.IsObject() || !Document.HasMember("meshtype") || !Document.HasMember("source") || !Document.HasMember("materials"))
                 {
                     if (ErrorMessage != nullptr)
                     {
@@ -175,13 +236,24 @@ namespace
                     return false;
                 }
 
+                const ShadowEngine::RapidJSONValue Kind = Document["meshtype"];
                 const ShadowEngine::RapidJSONValue Source = Document["source"];
                 const ShadowEngine::RapidJSONValue Materials = Document["materials"];
-                if (!Source.IsString() || !Materials.IsArray())
+                if (!Kind.IsString() || !Source.IsString() || !Materials.IsArray())
                 {
                     if (ErrorMessage != nullptr)
                     {
                         *ErrorMessage = "Mesh description is invalid: " + Name;
+                    }
+                    return false;
+                }
+
+                const std::string KindName = Kind.GetString();
+                if (KindName != "Static" && KindName != "Skeletal")
+                {
+                    if (ErrorMessage != nullptr)
+                    {
+                        *ErrorMessage = "Mesh description meshtype must be Static or Skeletal: " + Name;
                     }
                     return false;
                 }
@@ -200,12 +272,21 @@ namespace
 
                 const std::filesystem::path SourcePath = ExportRoot / Source.GetString();
                 const std::filesystem::path Output = ProjectRoot / ShadowEngine::CookedMeshPath(Source.GetString());
-                if (!ShadowEngine::CookMesh(SourcePath, Slots, Output, &Error))
+                const bool bCooked = KindName == "Skeletal"
+                    ? ShadowEngine::CookSkeletalMesh(SourcePath, Slots, Output, &Error)
+                    : ShadowEngine::CookMesh(SourcePath, Slots, Output, &Error);
+                if (!bCooked)
                 {
                     if (ErrorMessage != nullptr)
                     {
                         *ErrorMessage = Error;
                     }
+                    return false;
+                }
+
+                const std::filesystem::path CookedSource = ShadowEngine::CookedMeshPath(Source.GetString());
+                if (!WriteMeshDescription(ProjectRoot / Relative, KindName, CookedSource, Materials, ErrorMessage))
+                {
                     return false;
                 }
 
@@ -295,29 +376,7 @@ namespace
             return false;
         }
 
-        const std::filesystem::path LightPath = ProjectRoot / "Config" / "Light.json";
-        std::ofstream LightOutput(LightPath, std::ios::binary | std::ios::trunc);
-        if (!LightOutput)
-        {
-            if (ErrorMessage != nullptr)
-            {
-                *ErrorMessage = "Unable to write " + LightPath.generic_string();
-            }
-            return false;
-        }
-
-        LightOutput << "{\n    \"Light\": []\n}\n";
-        if (!LightOutput)
-        {
-            if (ErrorMessage != nullptr)
-            {
-                *ErrorMessage = "Unable to write " + LightPath.generic_string();
-            }
-            return false;
-        }
-
         std::cout << "Cleared scene " << ScenePath.generic_string() << '\n';
-        std::cout << "Cleared lights " << LightPath.generic_string() << '\n';
         return true;
     }
 

@@ -51,6 +51,7 @@ namespace ShadowEngine
             std::vector<MeshVertex> Vertices;
             std::vector<uint32> Indices;
             std::vector<Meshlet> Meshlets;
+            std::vector<CookedSkinWeight> SkinWeights;
         };
 
         MeshBlock* FindBlock(std::vector<MeshBlock>& Blocks, uint32 Slot)
@@ -289,7 +290,7 @@ namespace ShadowEngine
 
         const std::string SourcePath = SourceFile.generic_string();
         CookedMesh Cooked;
-        if (!LoadCookedMesh(CookedMeshPath(SourceFile), Cooked, ErrorMessage))
+        if (!LoadCookedMesh(SourceFile, Cooked, ErrorMessage))
         {
             return {};
         }
@@ -320,6 +321,7 @@ namespace ShadowEngine
             Block->Vertices = std::move(CookedSection.Vertices);
             Block->Indices = std::move(CookedSection.Indices);
             Block->Meshlets = std::move(CookedSection.Meshlets);
+            Block->SkinWeights = std::move(CookedSection.SkinWeights);
         }
 
         std::vector<MeshSection> Sections;
@@ -348,7 +350,73 @@ namespace ShadowEngine
             Sections.push_back(std::move(Section));
         }
 
-        auto Mesh = std::make_unique<MeshAsset>(Path, std::move(Sections));
+        const bool bDescriptionSkeletal = Description.Kind == EMeshDescriptionKind::Skeletal;
+        const bool bCookedSkeletal = Cooked.Kind == ECookedMeshKind::Skeletal;
+        if (bDescriptionSkeletal != bCookedSkeletal)
+        {
+            SetErrorMessage(ErrorMessage, "Mesh description meshtype does not match the cooked mesh: " + DescriptionPath);
+            return {};
+        }
+
+        std::unique_ptr<MeshAsset> Mesh;
+        if (bCookedSkeletal)
+        {
+            if (Cooked.Joints.empty())
+            {
+                SetErrorMessage(ErrorMessage, "Skeletal mesh has no joints: " + DescriptionPath);
+                return {};
+            }
+
+            std::vector<MeshJoint> Joints;
+            Joints.reserve(Cooked.Joints.size());
+            for (const CookedMeshJoint& CookedJoint : Cooked.Joints)
+            {
+                MeshJoint Joint;
+                Joint.Name = CookedJoint.Name;
+                Joint.Parent = CookedJoint.Parent;
+                for (int Index = 0; Index < 16; ++Index)
+                {
+                    Joint.InverseBind[Index] = CookedJoint.InverseBind[Index];
+                }
+                Joints.push_back(std::move(Joint));
+            }
+
+            std::vector<std::vector<MeshSkinWeight>> SkinWeights;
+            SkinWeights.reserve(Blocks.size());
+            for (const MeshBlock& Block : Blocks)
+            {
+                if (Block.SkinWeights.size() != Sections[SkinWeights.size()].Vertices.size())
+                {
+                    SetErrorMessage(ErrorMessage, "Skeletal mesh weights do not match vertices: " + DescriptionPath);
+                    return {};
+                }
+
+                std::vector<MeshSkinWeight> SectionWeights;
+                SectionWeights.reserve(Block.SkinWeights.size());
+                for (const CookedSkinWeight& CookedWeight : Block.SkinWeights)
+                {
+                    MeshSkinWeight Weight;
+                    for (int Index = 0; Index < 4; ++Index)
+                    {
+                        if (CookedWeight.Joints[Index] >= Joints.size())
+                        {
+                            SetErrorMessage(ErrorMessage, "Skeletal mesh joint index is out of range: " + DescriptionPath);
+                            return {};
+                        }
+                        Weight.Joints[Index] = CookedWeight.Joints[Index];
+                        Weight.Weights[Index] = CookedWeight.Weights[Index];
+                    }
+                    SectionWeights.push_back(Weight);
+                }
+                SkinWeights.push_back(std::move(SectionWeights));
+            }
+
+            Mesh = std::make_unique<SkeletalMeshAsset>(Path, std::move(Sections), std::move(Joints), std::move(SkinWeights));
+        }
+        else
+        {
+            Mesh = std::make_unique<StaticMeshAsset>(Path, std::move(Sections));
+        }
         const MeshAsset* Loaded = Mesh.get();
         if (!Registry.Register(std::move(Mesh)))
         {
@@ -1003,9 +1071,14 @@ namespace ShadowEngine
             return {};
         }
 
-        const std::filesystem::path CookedPath = CookedTexturePath(ImagePath);
+        if (ImagePath.extension() != ".setex")
+        {
+            SetErrorMessage(ErrorMessage, "Texture source must be a .setex path: " + ImagePath.generic_string());
+            return {};
+        }
+
         CookedTexture Cooked;
-        if (!LoadCookedTexture(CookedPath, Cooked, ErrorMessage))
+        if (!LoadCookedTexture(ImagePath, Cooked, ErrorMessage))
         {
             return {};
         }

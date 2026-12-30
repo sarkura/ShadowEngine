@@ -14,9 +14,11 @@ void ComputeMain(uint3 DispatchThreadID : SV_DispatchThreadID)
     const Texture2D<float> DepthTexture = LoadResourceDescriptor<Texture2D<float>>(Depth);
     const float SceneDepth = DepthTexture.Load(int3(int2(Position.xy), 0));
     const float4 World = mul(InverseViewProjection, float4(Ndc, SceneDepth, 1.0));
-    const float4 PreviousClip = mul(PreviousViewProjection, float4(World.xyz / World.w, 1.0));
+    const float4 WorldPosition = float4(World.xyz / World.w, 1.0);
+    const float4 CurrentClip = mul(UnjitteredViewProjection, WorldPosition);
+    const float4 PreviousClip = mul(PreviousViewProjection, WorldPosition);
+    const float2 CurrentUv = CurrentClip.xy / CurrentClip.w * float2(0.5, -0.5) + 0.5;
     const float2 PreviousUv = PreviousClip.xy / PreviousClip.w * float2(0.5, -0.5) + 0.5;
-    const float2 CurrentUv = Position / DestSize;
     RWTexture2D<float4> OutputTexture = LoadResourceDescriptor<RWTexture2D<float4>>(Output);
     OutputTexture[DispatchThreadID.xy] = float4(PreviousUv - CurrentUv, 0.0, 0.0);
 }

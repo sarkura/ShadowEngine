@@ -15,4 +15,5 @@ struct PerObjectData
     uint DirectLightCount;
     uint DirectPad0;
     uint DirectPad1;
+    float4x4 UnjitteredViewProjection;
 };

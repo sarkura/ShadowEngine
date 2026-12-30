@@ -14,9 +14,16 @@ namespace ShadowEngine
         std::string Material;
     };
 
+    enum class EMeshDescriptionKind : uint8
+    {
+        Static,
+        Skeletal
+    };
+
     struct MeshDescription
     {
         std::string Source;
+        EMeshDescriptionKind Kind = EMeshDescriptionKind::Static;
         std::vector<MeshMaterialBinding> Materials;
     };
 

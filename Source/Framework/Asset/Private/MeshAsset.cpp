@@ -53,4 +53,40 @@ namespace ShadowEngine
     {
         return Sections;
     }
+
+    StaticMeshAsset::StaticMeshAsset(std::filesystem::path InPath, std::vector<MeshSection> InSections)
+        : MeshAsset(std::move(InPath), std::move(InSections))
+    {
+    }
+
+    EMeshKind StaticMeshAsset::GetKind() const
+    {
+        return EMeshKind::Static;
+    }
+
+    SkeletalMeshAsset::SkeletalMeshAsset(
+        std::filesystem::path InPath,
+        std::vector<MeshSection> InSections,
+        std::vector<MeshJoint> InJoints,
+        std::vector<std::vector<MeshSkinWeight>> InSkinWeights)
+        : MeshAsset(std::move(InPath), std::move(InSections))
+        , Joints(std::move(InJoints))
+        , SkinWeights(std::move(InSkinWeights))
+    {
+    }
+
+    EMeshKind SkeletalMeshAsset::GetKind() const
+    {
+        return EMeshKind::Skeletal;
+    }
+
+    const std::vector<MeshJoint>& SkeletalMeshAsset::GetJoints() const
+    {
+        return Joints;
+    }
+
+    const std::vector<std::vector<MeshSkinWeight>>& SkeletalMeshAsset::GetSkinWeights() const
+    {
+        return SkinWeights;
+    }
 }

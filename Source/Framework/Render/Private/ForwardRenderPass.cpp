@@ -139,12 +139,13 @@ namespace ShadowEngine
             uint32 DirectLightCount;
             uint32 DirectPad0;
             uint32 DirectPad1;
+            float UnjitteredViewProjection[16];
         };
     }
 
     bool ForwardRenderPass::Execute(const RenderQueue& Queue, const RenderPassContext& Context)
     {
-        static_assert(sizeof(GpuObjectConstants) == 384);
+        static_assert(sizeof(GpuObjectConstants) == 448);
         static_assert(sizeof(GpuObjectConstants) <= 1024);
         if (Context.Device == nullptr || Context.SwapChain == nullptr || Context.CommandList == nullptr ||
             Context.ConstantBuffer == nullptr || Context.DepthBuffer == nullptr || Context.Assets == nullptr ||
@@ -243,8 +244,9 @@ namespace ShadowEngine
             }
             else
             {
-                std::memcpy(Slot.PreviousViewProjection, Slot.ViewProjection, sizeof(Slot.PreviousViewProjection));
+                std::memcpy(Slot.PreviousViewProjection, GLMAdapter::ValuePtr(UnjitteredViewProjection), sizeof(Slot.PreviousViewProjection));
             }
+            std::memcpy(Slot.UnjitteredViewProjection, GLMAdapter::ValuePtr(UnjitteredViewProjection), sizeof(Slot.UnjitteredViewProjection));
             const size_t PreviousIndex = static_cast<size_t>(Item.ProxyIndex) * 16;
             if (Context.PreviousWorlds != nullptr && PreviousIndex + 16 <= Context.PreviousWorlds->size())
             {
@@ -508,6 +510,7 @@ namespace ShadowEngine
                 *Context.Instances,
                 InverseViewProjectionValues,
                 PreviousViewProjection,
+                UnjitteredViewProjectionValues,
                 CameraPositionValues,
                 Context.SwapChain->GetWidth(),
                 Context.SwapChain->GetHeight(),

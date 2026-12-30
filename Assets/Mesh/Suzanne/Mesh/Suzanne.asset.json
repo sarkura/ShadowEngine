@@ -1,6 +1,7 @@
 {
     "type": "Mesh",
-    "source": "Assets/Mesh/Suzanne/Mesh/Suzanne.glb",
+    "meshtype": "Static",
+    "source": "Assets/Mesh/Suzanne/Mesh/Suzanne.semesh",
 
     "materials": [
         {
