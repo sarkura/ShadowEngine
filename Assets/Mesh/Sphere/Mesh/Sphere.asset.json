@@ -2,7 +2,6 @@
     "type": "Mesh",
     "meshtype": "Static",
     "source": "Assets/Mesh/Sphere/Mesh/Sphere.semesh",
-
     "materials": [
         {
             "slot": 0,

@@ -1,0 +1,11 @@
+{
+    "type": "Mesh",
+    "meshtype": "Skeletal",
+    "source": "Assets/Mesh/Triangle/Mesh/Triangle.semesh",
+    "materials": [
+        {
+            "slot": 0,
+            "material": "Assets/Mesh/Triangle/Material/Triangle.material.json"
+        }
+    ]
+}

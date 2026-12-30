@@ -1,0 +1,20 @@
+{
+    "Type": "Material",
+    "Principled": {
+        "Parent": "Assets/BaseMaterial/Pure.material.json",
+        "Surface": "Opaque",
+        "TwoSided": false,
+        "Parameters": {
+            "BaseColor": {
+                "float3": [
+                    0.85,
+                    0.25,
+                    0.15
+                ]
+            },
+            "Roughness": {
+                "float": 0.45
+            }
+        }
+    }
+}

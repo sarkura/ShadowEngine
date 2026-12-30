@@ -1,74 +1,126 @@
 {
-    "Mesh":
-    {
-        "Assets/Mesh/Cube/Mesh/Cube.asset.json":
-        [
+    "Mesh": {
+        "Assets/Mesh/Suzanne/Mesh/Suzanne.asset.json": [
             {
-                "Transform":
-                {
-                    "Translation": [-3, 0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
+                "Transform": {
+                    "Translation": [
+                        2.214299,
+                        -0.065951,
+                        1.415165
+                    ],
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ]
+                }
+            }
+        ],
+        "Assets/Mesh/Cube/Mesh/Cube.asset.json": [
+            {
+                "Transform": {
+                    "Translation": [
+                        -4.167908,
+                        0.452075,
+                        0.835079
+                    ],
+                    "Rotation": [
+                        0.333535,
+                        -0.154881,
+                        -0.445001
+                    ],
+                    "Scale": [
+                        1.5,
+                        1.5,
+                        1.5
+                    ]
+                }
+            }
+        ],
+        "Assets/Mesh/Sphere/Mesh/Sphere.asset.json": [
+            {
+                "Transform": {
+                    "Translation": [
+                        1.111748,
+                        -0.206492,
+                        -4.423668
+                    ],
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        2.0,
+                        2.0,
+                        2.0
+                    ]
                 }
             },
             {
-                "Transform":
-                {
-                    "Translation": [0, 0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
-                }
-            },
-            {
-                "Transform":
-                {
-                    "Translation": [3, 0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
-                }
-            }
-        ],
-        "Assets/Mesh/Sphere/Mesh/Sphere.asset.json":
-        [
-            {
-                "Transform":
-                {
-                    "Translation": [-6, 0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
+                "Transform": {
+                    "Translation": [
+                        -0.085666,
+                        0.125029,
+                        6.898125
+                    ],
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ]
                 }
             }
         ],
-        "Assets/Mesh/Suzanne/Mesh/Suzanne.asset.json":
-        [
+        "Assets/Mesh/Plane/Mesh/Plane.asset.json": [
             {
-                "Transform":
-                {
-                    "Translation": [6, 0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
+                "Transform": {
+                    "Translation": [
+                        4.774566,
+                        -1.779793,
+                        0.45125
+                    ],
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        20.0,
+                        1.0,
+                        20.0
+                    ]
                 }
             }
         ],
-        "Assets/Mesh/Table/Mesh/Table.asset.json":
-        [
+        "Assets/Mesh/Triangle/Mesh/Triangle.asset.json": [
             {
-                "Transform":
-                {
-                    "Translation": [0, 1.8, -6],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [1, 1, 1]
-                }
-            }
-        ],
-        "Assets/Mesh/Plane/Mesh/Plane.asset.json":
-        [
-            {
-                "Transform":
-                {
-                    "Translation": [0, -1.0, 0],
-                    "Rotation": [0, 0, 0],
-                    "Scale": [10, 1, 10]
+                "Transform": {
+                    "Translation": [
+                        0.268296,
+                        0.5,
+                        2.484175
+                    ],
+                    "Rotation": [
+                        0.118003,
+                        0.547029,
+                        1.176933
+                    ],
+                    "Scale": [
+                        3.0,
+                        3.0,
+                        3.0
+                    ]
                 }
             }
         ]

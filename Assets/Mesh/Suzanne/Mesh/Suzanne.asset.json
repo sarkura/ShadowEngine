@@ -2,7 +2,6 @@
     "type": "Mesh",
     "meshtype": "Static",
     "source": "Assets/Mesh/Suzanne/Mesh/Suzanne.semesh",
-
     "materials": [
         {
             "slot": 0,

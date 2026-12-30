@@ -1,26 +1,20 @@
 {
     "Type": "Material",
-    "Debug":
-    {
-        "Parent": "Assets/BaseMaterial/Debug.material.json"
-    },
-    "BlinnPhong":
-    {
-        "Parent": "Assets/BaseMaterial/BlinnPhongPure.material.json",
-        "Parameters":
-        {
-            "BaseColor": {"float3": [0.6, 0.3, 0.2]},
-            "Roughness": {"float": 0.15},
-            "SpecularColor": {"float3": [1, 1, 1]}
-        }
-    },
-    "Principled":
-    {
+    "Principled": {
         "Parent": "Assets/BaseMaterial/Pure.material.json",
-        "Parameters":
-        {
-            "BaseColor": {"float3": [0.6, 0.3, 0.2]},
-            "Roughness": {"float": 0.8}
+        "Surface": "Opaque",
+        "TwoSided": false,
+        "Parameters": {
+            "BaseColor": {
+                "float3": [
+                    0.223228,
+                    0.40724,
+                    0.799103
+                ]
+            },
+            "Roughness": {
+                "float": 0.66
+            }
         }
     }
 }

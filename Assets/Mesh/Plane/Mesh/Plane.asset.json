@@ -2,7 +2,6 @@
     "type": "Mesh",
     "meshtype": "Static",
     "source": "Assets/Mesh/Plane/Mesh/Plane.semesh",
-
     "materials": [
         {
             "slot": 0,
