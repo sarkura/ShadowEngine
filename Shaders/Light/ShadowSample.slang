@@ -49,6 +49,21 @@ bool ReadVirtualPage(
     return true;
 }
 
+float ClipShadowBias(float4 Row0, float4 Row2, float4 Row3, float3 Normal, float3 ToLight, float BaseBias)
+{
+    if (dot(Row3.xyz, Row3.xyz) > 1e-6)
+    {
+        return BaseBias;
+    }
+
+    const float Resolution = max(Shadow.VirtualInfo.x * Shadow.VirtualInfo.y, 1.0);
+    const float TexelWorld = (2.0 / Resolution) / max(length(Row0.xyz), 1e-5);
+    const float DepthPerMeter = length(Row2.xyz);
+    const float NdotL = saturate(dot(normalize(Normal), normalize(ToLight)));
+    const float Slope = sqrt(saturate(1.0 - NdotL * NdotL)) / max(NdotL, 0.08);
+    return max(BaseBias, DepthPerMeter * TexelWorld * (1.5 + Slope) + 0.0002);
+}
+
 bool EvaluateClipLevel(
     float4 Row0,
     float4 Row1,
@@ -57,6 +72,8 @@ bool EvaluateClipLevel(
     float Level,
     float3 SamplePosition,
     float Bias,
+    float3 Normal,
+    float3 ToLight,
     Texture2D Atlas,
     Texture2D Pages,
     SamplerState PointSampler,
@@ -88,7 +105,7 @@ bool EvaluateClipLevel(
         return false;
     }
 
-    const float Reference = Ndc.z - Bias;
+    const float Reference = Ndc.z - ClipShadowBias(Row0, Row2, Row3, Normal, ToLight, Bias);
     const float Texel = 1.0 / (PagesPerAxis * Shadow.VirtualInfo.y);
     float Sum = 0.0;
     float Weight = 0.0;
@@ -169,6 +186,8 @@ float DirectShadowVisibility(ForwardDirectLight Light, float3 WorldPosition, flo
                 float(Base + Level),
                 SamplePosition,
                 Bias,
+                UnitNormal,
+                ToLight,
                 Atlas,
                 Pages,
                 PointSampler,
@@ -295,7 +314,7 @@ float PointShadowVisibility(int LightIndex, float3 WorldPosition, float3 LightPo
     const Texture2D Pages = LoadResourceDescriptor<Texture2D>(ShadowIndices.PageTable);
     const SamplerState PointSampler = LoadSamplerDescriptor<SamplerState>(ShadowIndices.PageSampler);
     float Visibility = 1.0;
-    if (EvaluateClipLevel(Row0, Row1, Row2, Row3, Level, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility))
+    if (EvaluateClipLevel(Row0, Row1, Row2, Row3, Level, SamplePosition, Bias, UnitNormal, ToLight, Atlas, Pages, PointSampler, Visibility))
     {
         return Visibility;
     }
@@ -332,7 +351,7 @@ float AreaShadowVisibility(
     const Texture2D Pages = LoadResourceDescriptor<Texture2D>(ShadowIndices.PageTable);
     const SamplerState PointSampler = LoadSamplerDescriptor<SamplerState>(ShadowIndices.PageSampler);
     float Visibility = 1.0;
-    if (EvaluateClipLevel(Row0, Row1, Row2, Row3, Level, SamplePosition, Bias, Atlas, Pages, PointSampler, Visibility))
+    if (EvaluateClipLevel(Row0, Row1, Row2, Row3, Level, SamplePosition, Bias, UnitNormal, ToLight, Atlas, Pages, PointSampler, Visibility))
     {
         return Visibility;
     }
